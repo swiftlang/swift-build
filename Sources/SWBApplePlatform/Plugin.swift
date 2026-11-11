@@ -27,6 +27,8 @@ public let initializePlugin: PluginInitializationFunction = { manager in
     manager.register(TaskProducersExtension(), type: TaskProducerExtensionPoint.self)
     manager.register(MacCatalystInfoExtension(), type: SDKVariantInfoExtensionPoint.self)
     manager.register(ApplePlatformInfoExtension(), type: PlatformInfoExtensionPoint.self)
+    manager.register(BareMetalMachOPlatformExtension(), type: PlatformInfoExtensionPoint.self)
+    manager.register(BareMetalMachOSDKRegistryExtension(), type: SDKRegistryExtensionPoint.self)
     manager.register(AppleSettingsBuilderExtension(), type: SettingsBuilderExtensionPoint.self)
     manager.registerDeveloperCommandLineToolsExtensions()
 }
@@ -173,6 +175,7 @@ struct ApplePlatformSpecsExtension: SpecificationsExtension {
             "embedded-shared": ["darwin"],
             "embedded": ["embedded-shared"],
             "embedded-simulator": ["embedded-shared"],
+            "none-macho": ["darwin"],
         ]
         for platform in ["iphone", "appletv", "watch", "xr"] {
             mappings["\(platform)os"] = ["\(platform)os-shared", "embedded"]
@@ -289,6 +292,8 @@ struct ApplePlatformInfoExtension: PlatformInfoExtension {
             return "xrsimulator"
         case ("xros", _), ("visionos", _):
             return "xros"
+        case ("none", "macho"):
+            return "none-macho"
         case ("driverkit", _):
             return "driverkit"
         default:

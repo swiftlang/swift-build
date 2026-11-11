@@ -1,0 +1,37 @@
+//===----------------------------------------------------------------------===//
+//
+// This source file is part of the Swift open source project
+//
+// Copyright (c) 2026 Apple Inc. and the Swift project authors
+// Licensed under Apache License v2.0 with Runtime Library Exception
+//
+// See http://swift.org/LICENSE.txt for license information
+// See http://swift.org/CONTRIBUTORS.txt for the list of Swift project authors
+//
+//===----------------------------------------------------------------------===//
+
+(
+    // On bare-metal Mach-O, library and object modules are assembled into object libraries instead of
+    // being prelinked into a single object with `ld -r`, as on Windows and Static Linux. The final link
+    // then takes the individual objects, so the linker never has to handle a relocatable link of
+    // atypical triples such as armv6m or armv7em.
+    {
+        Domain = none-macho;
+        Type = ProductType;
+        Identifier = org.swift.product-type.common.object;
+        BasedOn = org.swift.product-type.library.object;
+        DefaultBuildProperties = {
+            SWIFT_COMPILE_FOR_STATIC_LINKING = YES;
+        };
+    },
+
+    {
+        Domain = none-macho;
+        Type = ProductType;
+        Identifier = org.swift.product-type.library.static;
+        BasedOn = org.swift.product-type.library.object;
+        DefaultBuildProperties = {
+            SWIFT_COMPILE_FOR_STATIC_LINKING = YES;
+        };
+    },
+)
