@@ -18,6 +18,7 @@ package import struct SWBProtocol.BuildOperationTaskEnded
 package import struct SWBProtocol.TargetDependencyRelationship
 import class SWBTaskConstruction.ProductPlan
 package import SWBMacro
+import let SWBLLBuild.llbuildSupportsCheckingDirectoryDependenciesBeforeRunning
 import Synchronization
 
 /// The delegate for constructing a build description.
@@ -354,6 +355,53 @@ package final class BuildDescription: Serializable, Sendable, Encodable, Cacheab
         }
 
         return true
+    }
+
+    /// For each target, every directory which contains an output of one of the target's tasks. Built in a single pass over the tasks the first time it is needed, and not serialized.
+    private let outputDirectoriesPerTarget = SWBMutex<[ConfiguredTarget?: Set<Path>]?>(nil)
+
+    private struct TargetDirectory: Hashable, Sendable {
+        let target: ConfiguredTarget?
+        let directory: Path
+    }
+
+    /// The answers `targetWritesInto(directory:target:fs:)` has already given, so each directory is only resolved once however many tasks register it.
+    private let targetWritesIntoResults = SWBMutex<[TargetDirectory: Bool]>([:])
+
+    /// Whether any task of `target` produces a file inside `directory`, directly or in a subdirectory.
+    ///
+    /// The tasks of one target aren't ordered against each other by their directory dependencies, so a directory they write into can still change after a task that depends on its listing has recorded it. The tasks write through the real path of a directory, such as `Versions/A/Headers` for a framework's `Headers` symlink, so that is checked as well.
+    ///
+    /// Every scan task registers its directories, so this is called many times for the same few directories. The answer is cached per directory, and the real path is only looked up once for each.
+    package func targetWritesInto(directory: Path, target: ConfiguredTarget?, fs: any FSProxy) -> Bool {
+        let key = TargetDirectory(target: target, directory: directory)
+        if let result = targetWritesIntoResults.withLock({ $0[key] }) {
+            return result
+        }
+
+        let outputDirectories = outputDirectoriesPerTarget.withLock { cached -> [ConfiguredTarget?: Set<Path>] in
+            if let cached {
+                return cached
+            }
+            var result = [ConfiguredTarget?: Set<Path>]()
+            taskStore.forEachTask { task in
+                let taskTarget = task.forTarget
+                for output in task.outputPaths where !output.isEmpty {
+                    var ancestor = output.dirname
+                    // Stop at the first ancestor already recorded, because its ancestors were too.
+                    while !ancestor.isRoot, !ancestor.isEmpty, result[taskTarget, default: []].insert(ancestor).inserted {
+                        ancestor = ancestor.dirname
+                    }
+                }
+            }
+            cached = result
+            return result
+        }
+        let directories = outputDirectories[target] ?? []
+        // Only look up the real path when the directory itself isn't an output directory.
+        let result = directories.contains(directory) || ((try? fs.realpath(directory)).map(directories.contains) ?? false)
+        targetWritesIntoResults.withLock { $0[key] = result }
+        return result
     }
 
     package func diagnosticMessageForTaskInputWithoutProducer(path: Path, isDiscoveredDependency: Bool, task: any ExecutableTask, fs: any FSProxy) -> String? {
@@ -1091,7 +1139,7 @@ package final class BuildDescriptionBuilder {
         let inputs = amendedInputsForTask(task, inputs)
         let outputs = amendedOutputsForTask(task, outputs)
 
-        try processTaskLock.withLock {
+        let checksDirectoryDependenciesBeforeRunning = try processTaskLock.withLock { () throws -> Bool in
             // Record the custom tool type.
             // FIXME: This cast is unfortunate.
             let execTask = task.execTask as! Task
@@ -1102,6 +1150,8 @@ package final class BuildDescriptionBuilder {
                 throw StubError.error("INTERNAL ERROR: task action implementation types \(existingTaskAction) and \(type(of: execTaskAction)) have conflicting tool identifier '\(tool)'; tool identifiers must be globally unique across all task action implementation types")
             }
             taskActionMap[tool] = type(of: execTaskAction)
+            // The clang dependency scan and the Swift driver's planning reuse clang modules from a cache that outlives the build, so they need to know which of their discovered directory dependencies changed before they run.
+            return execTaskAction is ClangScanTaskAction || execTaskAction is SwiftDriverJobSchedulingTaskAction
         }
 
         // Add the command definition.
@@ -1119,6 +1169,10 @@ package final class BuildDescriptionBuilder {
                 }
                 if alwaysOutOfDate {
                     $0["always-out-of-date"] = true
+                }
+                // Once llbuild knows the command needs to run, it checks these directories before it builds the command's declared inputs. A header which an earlier task in the same build copies into a checked directory isn't there yet, so the directory is reported one build late.
+                if checksDirectoryDependenciesBeforeRunning && llbuildSupportsCheckingDirectoryDependenciesBeforeRunning {
+                    $0["check-directory-dependencies-before-running"] = true
                 }
                 if task.repairViaOwnershipAnalysis {
                     $0["repair-via-ownership-analysis"] = true
