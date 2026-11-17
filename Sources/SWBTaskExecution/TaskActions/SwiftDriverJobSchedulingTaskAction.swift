@@ -340,14 +340,15 @@ open class SwiftDriverJobSchedulingTaskAction: TaskAction {
 
     private func reportSkippedJobs(_ task: any ExecutableTask, outputDelegate: any TaskOutputDelegate, driverPayload: SwiftDriverPayload, plannedBuild: LibSwiftDriver.PlannedBuild, dynamicExecutionDelegate: any DynamicTaskExecutionDelegate) throws {
         let spec = SwiftDriverJobDynamicTaskSpec()
-        try plannedBuild.reportSkippedJobs { job in
-            if job.driverJob.ruleInfoType == "Compile" {
+        try plannedBuild.reportSkippedJobs { skippedJob in
+            switch skippedJob {
+            case .compile(let displayInputs):
                 // When reported as skipped, compile jobs are treated like per-file virtual subtasks which have been 'hoisted' up as top-level tasks.
-                guard let target = task.forTarget, let singleInput = job.driverJob.displayInputs.only else {
+                guard let target = task.forTarget, let singleInput = displayInputs.only else {
                     return
                 }
                 outputDelegate.previouslyBatchedSubtaskUpToDate(signature: SwiftCompilerSpec.computeRuleInfoAndSignatureForPerFileVirtualBatchSubtask(variant: driverPayload.variant, slice: driverPayload.slice, path: singleInput).1, target: target)
-            } else {
+            case .other(let job):
                 // Other jobs are reported as skipped/up-to-date in the usual way.
                 let taskKey = SwiftDriverJobTaskKey(identifier: driverPayload.uniqueID, variant: driverPayload.variant, slice: driverPayload.slice, driverJobKey: job.key, driverJobSignature: job.signature, isUsingWholeModuleOptimization: driverPayload.isUsingWholeModuleOptimization, compilerLocation: driverPayload.compilerLocation, casOptions: driverPayload.casOptions)
                 let dynamicTask = DynamicTask(toolIdentifier: SwiftDriverJobTaskAction.toolIdentifier, taskKey: .swiftDriverJob(taskKey), workingDirectory: task.workingDirectory, environment: task.environment, target: task.forTarget, showEnvironment: task.showEnvironment)
