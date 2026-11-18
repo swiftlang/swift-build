@@ -14,6 +14,7 @@ import Foundation
 
 import SwiftDriver
 import SwiftOptions
+import Synchronization
 import TSCBasic
 
 public import SWBUtil
@@ -132,7 +133,28 @@ public final class SwiftModuleDependencyGraph: SwiftGlobalExplicitDependencyGrap
 
     private let registryQueue = SWBQueue(label: "SwiftModuleDependencyGraph", autoreleaseFrequency: .workItem)
     private var registry: [String: LibSwiftDriver] = [:]
+
+    /// Incremental build state being written in the background, by key.
+    private var pendingWrites: [String: PendingWrite] = [:]
     private var globalExplicitDependencyTracker = GlobalExplicitDependencyTracker()
+
+    /// A write of a driver's incremental build state, started in the background, and its diagnostics once it finishes.
+    private final class PendingWrite: Sendable {
+        private let queue = SWBQueue(label: "SwiftModuleDependencyGraph.PendingWrite", qos: .userInitiated, autoreleaseFrequency: .workItem)
+        private let diagnostics = SWBMutex<[SWBUtil.Diagnostic]>([])
+
+        init(_ driver: LibSwiftDriver) {
+            queue.async {
+                let diagnostics = driver.writeIncrementalBuildInformation()
+                self.diagnostics.withLock { $0 = diagnostics }
+            }
+        }
+
+        /// Waits for the write: the queue is serial, so this runs once the write has finished.
+        func wait() -> [SWBUtil.Diagnostic] {
+            queue.blocking_sync { diagnostics.withLock { $0 } }
+        }
+    }
 
     public init() {}
 
@@ -271,19 +293,35 @@ public final class SwiftModuleDependencyGraph: SwiftGlobalExplicitDependencyGrap
         return transitiveDependencies.map(\.moduleName)
     }
 
-    /// Serialize incremental build state for the given key and removes its state from memory
+    /// Serialize incremental build state for all keys and removes their state from memory, waiting for writes already
+    /// started in the background
     public func cleanUpForAllKeys() -> [SWBUtil.Diagnostic] {
-        registryQueue.blocking_sync {
-            defer { self.registry.removeAll() }
-            return self.registry.values.flatMap { $0.writeIncrementalBuildInformation() }
+        let (drivers, pending) = registryQueue.blocking_sync {
+            defer {
+                self.registry.removeAll()
+                self.pendingWrites.removeAll()
+            }
+            return (Array(self.registry.values), Array(self.pendingWrites.values))
         }
+        return pending.flatMap { $0.wait() } + drivers.flatMap { $0.writeIncrementalBuildInformation() }
     }
 
-    /// Serialize incremental build state for the given key and removes its state from memory
+    /// Serialize incremental build state for the given key and removes its state from memory, waiting for a write
+    /// already started in the background
     public func cleanUp(key: String) -> [SWBUtil.Diagnostic] {
+        let (driver, pending) = registryQueue.blocking_sync {
+            (self.registry.removeValue(forKey: key), self.pendingWrites.removeValue(forKey: key))
+        }
+        return (pending?.wait() ?? []) + (driver?.writeIncrementalBuildInformation() ?? [])
+    }
+
+    /// Starts serializing incremental build state for the given key in the background and removes its state from
+    /// memory, once its jobs have all finished, so the write overlaps the rest of the build. `cleanUp(key:)` and
+    /// `cleanUpForAllKeys()` wait for it.
+    public func beginCleanUp(key: String) {
         registryQueue.blocking_sync {
-            guard let driver = self.registry.removeValue(forKey: key) else { return [] }
-            return driver.writeIncrementalBuildInformation()
+            guard let driver = self.registry.removeValue(forKey: key) else { return }
+            self.pendingWrites[key] = PendingWrite(driver)
         }
     }
 

@@ -1533,6 +1533,7 @@ internal final class OperationSystemAdaptor: SWBLLBuild.BuildSystemDelegate, Act
         startedTargets.removeAll()
         preparedTaskCounts.removeAll()
         completedTaskCounts.removeAll()
+        incompleteSwiftDriverTaskCounts.removeAll()
         await dynamicOperationContext.reset(buildCommand: operation.request.buildCommand, completionToken: dynamicOperationContext.waitForCompletion())
         await queue.sync {
             self.isCompleted = false
@@ -1843,6 +1844,11 @@ internal final class OperationSystemAdaptor: SWBLLBuild.BuildSystemDelegate, Act
     /// Access to this variable should be protected by the delegate queue.
     private var completedTaskCounts: [ConfiguredTarget.GUID: Int] = [:]
 
+    /// The number of each Swift driver's static tasks that haven't completed yet, by the driver's identifier.
+    ///
+    /// Access to this variable should be protected by the delegate queue.
+    private var incompleteSwiftDriverTaskCounts: [String: Int] = [:]
+
     /// Update the count of started associated tasks for a target.
     private func preparingTaskForTarget(_ target: ConfiguredTarget) {
         let count = (preparedTaskCounts[target.guid] ?? 0) + 1
@@ -1851,6 +1857,22 @@ internal final class OperationSystemAdaptor: SWBLLBuild.BuildSystemDelegate, Act
         // If this was the first task, then note that target preparation has started.
         if count == 1 {
             operation.delegate.targetPreparationStarted(operation, configuredTarget: target)
+        }
+    }
+
+    /// Once every static task of a Swift driver has completed, starts writing its incremental build state, so the
+    /// write overlaps the target's remaining tasks, such as linking and signing, instead of following them.
+    private func completedSwiftDriverTask(_ task: any ExecutableTask) {
+        guard !operation.mayBuildMultipleNodes, let target = task.forTarget,
+              let identifier = (task.payload as? SwiftTaskPayload)?.driverPayload?.uniqueID else {
+            return
+        }
+        let incompleteCount = incompleteSwiftDriverTaskCounts[identifier] ?? operation.buildDescription.taskStore.tasksForTarget(target).filter {
+            ($0.payload as? SwiftTaskPayload)?.driverPayload?.uniqueID == identifier
+        }.count
+        incompleteSwiftDriverTaskCounts[identifier] = incompleteCount - 1
+        if incompleteCount == 1 {
+            dynamicOperationContext.swiftModuleDependencyGraph.beginCleanUp(key: identifier)
         }
     }
 
@@ -1998,6 +2020,7 @@ internal final class OperationSystemAdaptor: SWBLLBuild.BuildSystemDelegate, Act
                 self._progressStatistics.numCommandsCompleted += 1
                 self.operation.delegate.taskUpToDate(self.operation, taskIdentifier: TaskIdentifier(command: command), task: task)
                 if !task.isDynamic {
+                    self.completedSwiftDriverTask(task)
                     task.forTarget.map(self.completedTaskForTarget)
                 }
 
@@ -2005,6 +2028,7 @@ internal final class OperationSystemAdaptor: SWBLLBuild.BuildSystemDelegate, Act
                 self._progressStatistics.numCommandsActivelyScanning -= 1
                 self._progressStatistics.numCommandsCompleted += 1
                 if !task.isDynamic {
+                    self.completedSwiftDriverTask(task)
                     task.forTarget.map(self.completedTaskForTarget)
                 }
             @unknown default:
