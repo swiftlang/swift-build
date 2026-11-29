@@ -2038,7 +2038,7 @@ public func discoveredLinkerToolsInfo(_ producer: any CommandProducer, _ delegat
                     // with no suffix (e.g. "GNU ld version 2.47.50.20260921"). Use a non-capturing
                     // group so this regex's output type still unifies with its sibling in the array.
                     #/GNU ld version (?<version>[\d.]+)(?:-.*)?/#,
-                    #/GNU ld \(GNU Binutils.*\) (?<version>[\d.]+)/#,
+                    #/GNU ld \(.*\) (?<version>[\d.]+)/#,
                 ]
                 if let match = try gnuLD.compactMap({ try $0.firstMatch(in: String(decoding: executionResult.stdout, as: UTF8.self)) }).first {
                     return DiscoveredLdLinkerToolSpecInfo(linker: .gnuld, toolPath: toolPath, toolVersion: try Version(String(match.output.version)), architectures: Set())
@@ -2046,8 +2046,9 @@ public func discoveredLinkerToolsInfo(_ producer: any CommandProducer, _ delegat
 
                 let goLD = [
                     #/GNU gold version (?<version>[\d.]+)-.*/#,
-                    #/GNU gold \(GNU Binutils.*\) (?<version>[\d.]+)/#,  // Ubuntu "GNU gold (GNU Binutils for Ubuntu 2.38) 1.16", Debian "GNU gold (GNU Binutils for Debian 2.40) 1.16"
-                    #/GNU gold \(version .*\) (?<version>[\d.]+)/#,  // Fedora "GNU gold (version 2.40-14.fc39) 1.16", RHEL "GNU gold (version 2.35.2-54.el9) 1.16", Amazon "GNU gold (version 2.29.1-31.amzn2.0.1) 1.14"
+                    // Ubuntu "GNU gold (GNU Binutils for Ubuntu 2.38) 1.16", Debian "GNU gold (GNU Binutils for Debian 2.40) 1.16"
+                    // Fedora "GNU gold (version 2.40-14.fc39) 1.16", RHEL "GNU gold (version 2.35.2-54.el9) 1.16", Amazon "GNU gold (version 2.29.1-31.amzn2.0.1) 1.14"
+                    #/GNU gold \(.*\) (?<version>[\d.]+)/#,
                 ]
 
                 if let match = try goLD.compactMap({ try $0.firstMatch(in: String(decoding: executionResult.stdout, as: UTF8.self)) }).first {
