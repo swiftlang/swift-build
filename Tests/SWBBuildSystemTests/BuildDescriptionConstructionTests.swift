@@ -1245,7 +1245,7 @@ fileprivate struct BuildDescriptionConstructionTests: CoreBasedTests {
                 #expect(manifest.contains(#""env-base":"env-base-0""#), Comment(rawValue: manifest))
             }
 
-            try await tester.checkNullBuild(runDestination: .macOS, persistent: true, excludedTasks: ["ClangStatCache", "LinkAssetCatalogSignature", "Gate"])
+            try await tester.checkNullBuild(runDestination: .macOS, persistent: true, excludedTasks: ["ClangStatCache", "Gate"])
         }
     }
 }
