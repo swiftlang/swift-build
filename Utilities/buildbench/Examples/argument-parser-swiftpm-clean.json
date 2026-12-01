@@ -1,0 +1,16 @@
+{
+  "name": "argument-parser-swiftpm-clean",
+  "description": "Clean debug build of swift-argument-parser",
+  "buildSystem": "swiftpm",
+  "repository": {
+    "url": "https://github.com/apple/swift-argument-parser.git",
+    "revision": "6a52f3251125d74daf04fcbd5e6f08a75d074382"
+  },
+  "samples": 5,
+  "warmups": 1,
+  "cleanBuildDirectory": true,
+  "cleanModuleCache": true,
+  "swiftpm": {
+    "configuration": "debug"
+  }
+}
