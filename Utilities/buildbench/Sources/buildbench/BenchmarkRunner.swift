@@ -23,6 +23,7 @@ struct BenchmarkRunner {
     private var buildDirectory: URL { benchmarkDirectory.appending("build") }
     private var moduleCacheDirectory: URL { benchmarkDirectory.appending("module-cache") }
     private var logDirectory: URL { benchmarkDirectory.appending("logs") }
+    private var artifactDirectory: URL { benchmarkDirectory.appending("artifacts") }
     private var projectDirectory: URL {
         spec.path.map { sourceDirectory.appending($0) } ?? sourceDirectory
     }
@@ -40,11 +41,22 @@ struct BenchmarkRunner {
         verbose ? nil : logDirectory.appending("\(name).log")
     }
 
+    private func artifact(_ name: String) -> URL {
+        switch spec.buildSystem {
+        case .xcode:
+            return artifactDirectory.appending("\(name).xcresult")
+        case .swiftpm:
+            return artifactDirectory.appending("\(name).trace.json")
+        }
+    }
+
     func run(into result: inout BenchmarkResult) async throws {
         print("==> Benchmark \(spec.name)" + (spec.description.map { ": \($0)" } ?? ""))
 
         try FileManager.default.removeIfPresent(logDirectory)
         try FileManager.default.makeDirectory(logDirectory)
+        try FileManager.default.removeIfPresent(artifactDirectory)
+        try FileManager.default.makeDirectory(artifactDirectory)
 
         print("    Checking out \(spec.repository.url) @ \(spec.repository.revision)")
         let commit = try await Git.checkout(
@@ -85,7 +97,8 @@ struct BenchmarkRunner {
                     .checked(log: log("\(logName)-prepare"))
             }
 
-            let measurement = try await buildCommand().checked(log: log(logName))
+            let artifact = artifact(logName)
+            let measurement = try await buildCommand(artifact: artifact).checked(log: log(logName))
             var line = "    \(label): \(formatSeconds(measurement.wallTime))"
             if let user = measurement.userTime, let system = measurement.systemTime {
                 line += " (user \(formatSeconds(user)), sys \(formatSeconds(system)))"
@@ -93,7 +106,12 @@ struct BenchmarkRunner {
             print(line)
 
             if !isWarmup {
-                result.samples.append(.init(wallTime: measurement.wallTime, userTime: measurement.userTime, systemTime: measurement.systemTime))
+                result.samples.append(.init(
+                    wallTime: measurement.wallTime,
+                    userTime: measurement.userTime,
+                    systemTime: measurement.systemTime,
+                    artifact: FileManager.default.exists(artifact) ? artifact.path : nil
+                ))
             }
         }
         result.summarize()
@@ -116,7 +134,7 @@ struct BenchmarkRunner {
         }
     }
 
-    private func buildCommand() throws -> Command {
+    private func buildCommand(artifact: URL) throws -> Command {
         switch spec.buildSystem {
         case .swiftpm:
             let options = spec.swiftpm ?? SwiftPMSpec()
@@ -126,6 +144,7 @@ struct BenchmarkRunner {
                 "--scratch-path", buildDirectory.path,
                 "--configuration", options.configuration,
                 "-Xswiftc", "-module-cache-path", "-Xswiftc", moduleCacheDirectory.path,
+                "--trace-events-file", artifact.path,
             ]
             if let product = options.product { args += ["--product", product] }
             if let target = options.target { args += ["--target", target] }
@@ -138,6 +157,7 @@ struct BenchmarkRunner {
             let args = ["xcrun", "xcodebuild"]
                 + xcodebuildCommonArguments()
                 + options.arguments
+                + ["-resultBundlePath", artifact.path]
                 + ["MODULE_CACHE_DIR=\(moduleCacheDirectory.path)"]
                 + options.actions
             return Command(arguments: args, directory: projectDirectory, environment: try xcodeEnvironment())

@@ -40,6 +40,7 @@ struct BenchmarkResult: Codable {
         var wallTime: Double
         var userTime: Double?
         var systemTime: Double?
+        var artifact: String?
     }
 
     var name: String
