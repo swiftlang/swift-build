@@ -55,8 +55,9 @@ final class HeadersTaskProducer: FilesBasedBuildPhaseTaskProducerBase, FilesBase
             context.addProducedHeader(path: output.normalize())
             if scope.evaluate(BuiltinMacros.COPY_HEADERS_RUN_UNIFDEF) {
                 // FIXME: We should consider making an actual "CpHeader" tool, then sinking the Unifdef conditional into it.
+                let unifdefOrdering: TaskOrderingOptions = SWBFeatureFlag.enableEagerUnifdefHeaders.value ? [.compilation] : []
                 let generatedTasks = await appendGeneratedTasks(&tasks) { delegate in
-                    await context.unifdefSpec.constructTasks(CommandBuildContext(producer: context, scope: scope, inputs: [ftb], output: output), delegate)
+                    await context.unifdefSpec.constructTasks(CommandBuildContext(producer: context, scope: scope, inputs: [ftb], output: output), delegate, additionalTaskOrderingOptions: unifdefOrdering)
                 }
 
                 // If `-b` was passed we can map directly from the copied header to the original. If it isn't, all the

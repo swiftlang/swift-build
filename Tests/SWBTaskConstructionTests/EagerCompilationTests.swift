@@ -1710,6 +1710,151 @@ fileprivate struct EagerCompilationTests: CoreBasedTests {
         }
     }
 
+    private func unifdefTestProject(scriptBeforeHeadersInB: Bool = false, allowScripts: Bool = false, upstreamDisablesEagerCompilation: Bool = false) -> TestProject {
+        let headersPhase = TestHeadersBuildPhase([TestBuildFile("B.h", headerVisibility: .public)])
+        let scriptPhase = TestShellScriptBuildPhase(name: "B Script", originalObjectID: "B Script", contents: "true", alwaysOutOfDate: true)
+        return TestProject(
+            "aProject",
+            groupTree: TestGroup("SomeFiles", path: "Sources", children: [
+                TestFile("A.h"),
+                TestFile("A.m"),
+                TestFile("B.h"),
+                TestFile("B.m"),
+            ]),
+            buildConfigurations: [
+                TestBuildConfiguration("Debug", buildSettings: [
+                    "GENERATE_INFOPLIST_FILE": "YES",
+                    "PRODUCT_NAME": "$(TARGET_NAME)",
+                    "EAGER_COMPILATION_REQUIRE": "YES",
+                    "COPY_HEADERS_RUN_UNIFDEF": "YES",
+                    "COPY_HEADERS_UNIFDEF_FLAGS": "-DFEATURE=0",
+                    "EAGER_COMPILATION_ALLOW_SCRIPTS": allowScripts ? "YES" : "NO",
+                ]),
+            ],
+            targets: [
+                TestStandardTarget("A", type: .framework, buildConfigurations: [
+                    TestBuildConfiguration("Debug", buildSettings: upstreamDisablesEagerCompilation ? ["EAGER_COMPILATION_DISABLE": "YES"] : [:]),
+                ], buildPhases: [
+                    TestHeadersBuildPhase([TestBuildFile("A.h", headerVisibility: .public)]),
+                    TestShellScriptBuildPhase(name: "A Script", originalObjectID: "A Script", contents: "true", alwaysOutOfDate: true),
+                    TestSourcesBuildPhase(["A.m"]),
+                ]),
+                TestStandardTarget("B", type: .framework, buildPhases: (scriptBeforeHeadersInB ? [scriptPhase, headersPhase] : [headersPhase, scriptPhase]) + [
+                    TestSourcesBuildPhase(["B.m"]),
+                ], dependencies: ["A"]),
+            ])
+    }
+
+    @Test(.requireSDKs(.macOS))
+    func unifdefHeaderCopiesWaitForUpstreamScriptsButNotUpstreamLinking() async throws {
+        let tester = try await TaskConstructionTester(getCore(), unifdefTestProject())
+
+        await tester.checkBuild(runDestination: .macOS, targetName: "B") { results in
+            results.checkWarning(.contains("target 'A' requires eager compilation, but build phase 'A Script' is delaying eager compilation"))
+            results.checkWarning(.contains("target 'B' requires eager compilation, but build phase 'B Script' is delaying eager compilation"))
+            results.checkNoDiagnostics()
+            results.checkTask(.matchTargetName("B"), .matchRuleType("Unifdef")) { unifdefTask in
+                unifdefTask.checkInputs(contain: [.namePattern(.and(.prefix("target-B-"), .suffix("-begin-compiling")))])
+                results.checkTaskFollows(unifdefTask, .matchTargetName("A"), .matchRuleType("PhaseScriptExecution"))
+                results.checkTaskDoesNotFollow(unifdefTask, .matchTargetName("A"), .matchRuleType("Ld"))
+                results.checkTaskDoesNotFollow(unifdefTask, .matchTargetName("B"), .matchRuleType("PhaseScriptExecution"))
+            }
+        }
+    }
+
+    @Test(.requireSDKs(.macOS))
+    func unifdefHeaderCopiesDoNotWaitForUpstreamLinkingWhenScriptsAllowed() async throws {
+        let tester = try await TaskConstructionTester(getCore(), unifdefTestProject(allowScripts: true))
+
+        await tester.checkBuild(runDestination: .macOS, targetName: "B") { results in
+            results.checkNoDiagnostics()
+            results.checkTask(.matchTargetName("B"), .matchRuleType("Unifdef")) { unifdefTask in
+                unifdefTask.checkInputs(contain: [.namePattern(.and(.prefix("target-B-"), .suffix("-begin-compiling")))])
+                results.checkTaskDoesNotFollow(unifdefTask, .matchTargetName("A"), .matchRuleType("Ld"))
+                results.checkTaskDoesNotFollow(unifdefTask, .matchTargetName("A"), .matchRuleType("PhaseScriptExecution"))
+            }
+        }
+    }
+
+    @Test(.requireSDKs(.macOS))
+    func unifdefHeaderCopiesAfterUnsandboxedScriptKeepPhaseOrder() async throws {
+        let tester = try await TaskConstructionTester(getCore(), unifdefTestProject(scriptBeforeHeadersInB: true))
+
+        await tester.checkBuild(runDestination: .macOS, targetName: "B") { results in
+            results.checkWarning(.contains("target 'A' requires eager compilation, but build phase 'A Script' is delaying eager compilation"))
+            results.checkWarning(.contains("target 'B' requires eager compilation, but build phase 'B Script' is delaying eager compilation"))
+            results.checkWarning(.contains("tasks in 'Copy Headers' are delayed by unsandboxed script phases"))
+            results.checkNoDiagnostics()
+            results.checkTask(.matchTargetName("B"), .matchRuleType("Unifdef")) { unifdefTask in
+                results.checkTaskFollows(unifdefTask, .matchTargetName("B"), .matchRuleType("PhaseScriptExecution"))
+            }
+        }
+    }
+
+    @Test(.requireSDKs(.macOS))
+    func unifdefHeaderCopiesPrecedeOwnAndDownstreamCompiles() async throws {
+        let tester = try await TaskConstructionTester(getCore(), unifdefTestProject())
+
+        await tester.checkBuild(runDestination: .macOS, targetName: "B") { results in
+            results.checkWarning(.contains("target 'A' requires eager compilation, but build phase 'A Script' is delaying eager compilation"))
+            results.checkWarning(.contains("target 'B' requires eager compilation, but build phase 'B Script' is delaying eager compilation"))
+            results.checkNoDiagnostics()
+            results.checkTask(.matchTargetName("B"), .matchRuleType("CompileC")) { compileTask in
+                results.checkTaskFollows(compileTask, .matchTargetName("B"), .matchRuleType("Unifdef"))
+                results.checkTaskFollows(compileTask, .matchTargetName("A"), .matchRuleType("Unifdef"))
+            }
+        }
+    }
+
+    @Test(.requireSDKs(.macOS))
+    func unifdefHeaderCopiesWaitForUpstreamTargetsThatDisableEagerCompilation() async throws {
+        let tester = try await TaskConstructionTester(getCore(), unifdefTestProject(upstreamDisablesEagerCompilation: true))
+
+        await tester.checkBuild(runDestination: .macOS, targetName: "B") { results in
+            results.checkWarning(.contains("target 'A' has both required and disabled eager compilation"))
+            results.checkWarning(.contains("target 'A' requires eager compilation, but build phase 'A Script' is delaying eager compilation"))
+            results.checkWarning(.contains("target 'B' requires eager compilation, but build phase 'B Script' is delaying eager compilation"))
+            results.checkNoDiagnostics()
+            results.checkTask(.matchTargetName("B"), .matchRuleType("Unifdef")) { unifdefTask in
+                results.checkTaskFollows(unifdefTask, .matchTargetName("A"), .matchRuleType("Ld"))
+            }
+        }
+    }
+
+    @Test(.requireSDKs(.macOS))
+    func unifdefHeaderCopiesWaitForUpstreamTargetsInSerialBuilds() async throws {
+        let tester = try await TaskConstructionTester(getCore(), unifdefTestProject())
+        let parameters = BuildParameters(configuration: "Debug")
+        let target = try #require(tester.workspace.projects[0].targets.first { $0.name == "B" })
+        let buildRequest = BuildRequest(parameters: parameters, buildTargets: [BuildRequest.BuildTargetInfo(parameters: parameters, target: target)], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: false, useDryRun: false)
+
+        await tester.checkBuild(parameters, runDestination: .macOS, buildRequest: buildRequest) { results in
+            for targetName in ["A", "B"] {
+                results.checkWarning(.contains("target '\(targetName)' requires eager compilation, but parallel target builds are disabled, which prevent eager compilation"))
+            }
+            results.checkWarning(.contains("target 'A' requires eager compilation, but build phase 'A Script' is delaying eager compilation"))
+            results.checkWarning(.contains("target 'B' requires eager compilation, but build phase 'B Script' is delaying eager compilation"))
+            results.checkNoDiagnostics()
+            results.checkTask(.matchTargetName("B"), .matchRuleType("Unifdef")) { unifdefTask in
+                results.checkTaskFollows(unifdefTask, .matchTargetName("A"), .matchRuleType("Ld"))
+            }
+        }
+    }
+
+    @Test(.requireSDKs(.macOS), .userDefaults(["EnableEagerUnifdefHeaders": "0"]))
+    func unifdefHeaderCopiesWaitForUpstreamTargetsWhenFlagIsDisabled() async throws {
+        let tester = try await TaskConstructionTester(getCore(), unifdefTestProject())
+
+        await tester.checkBuild(runDestination: .macOS, targetName: "B") { results in
+            results.checkWarning(.contains("target 'A' requires eager compilation, but build phase 'A Script' is delaying eager compilation"))
+            results.checkWarning(.contains("target 'B' requires eager compilation, but build phase 'B Script' is delaying eager compilation"))
+            results.checkNoDiagnostics()
+            results.checkTask(.matchTargetName("B"), .matchRuleType("Unifdef")) { unifdefTask in
+                results.checkTaskFollows(unifdefTask, .matchTargetName("A"), .matchRuleType("Ld"))
+            }
+        }
+    }
+
     @Test(.requireSDKs(.macOS))
     func generateHeaderTaskOrdering() async throws {
         try await withTemporaryDirectory { srcroot in

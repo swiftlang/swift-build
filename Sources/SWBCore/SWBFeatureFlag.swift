@@ -87,6 +87,9 @@ public enum SWBFeatureFlag {
     /// Longer term we may consider allowing individual inputs to be marked as required or optional in the UI, providing control over this to developers.
     public static let disableShellScriptAllowsMissingInputs = SWBFeatureFlagProperty("DisableShellScriptAllowsMissingInputs")
 
+    /// Orders unifdef header copies after the target's begin-compiling gate, like its compiles.
+    public static let enableEagerUnifdefHeaders = SWBFeatureFlagProperty("EnableEagerUnifdefHeaders", defaultValue: true)
+
     /// Force `DEPLOYMENT_LOCATION` to always be enabled.
     public static let useHierarchicalBuiltProductsDir = SWBFeatureFlagProperty("UseHierarchicalBuiltProductsDir")
 
