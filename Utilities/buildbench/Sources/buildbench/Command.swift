@@ -123,6 +123,16 @@ struct Command: Sendable {
         }
         return result.standardOutput.trimmingCharacters(in: .whitespacesAndNewlines)
     }
+
+    func writeOutput(to file: URL) async throws {
+        FileManager.default.createFile(atPath: file.path, contents: nil)
+        let descriptor = try FileDescriptor.open(FilePath(file.path), .writeOnly, options: [.truncate])
+        defer { try? descriptor.close() }
+        let result = try await Subprocess.run(try configuration, output: .fileDescriptor(descriptor, closeAfterSpawningProcess: false), error: .discarded)
+        guard result.terminationStatus.isSuccess else {
+            throw CommandFailure(command: self, status: result.terminationStatus, log: nil)
+        }
+    }
 }
 
 struct CommandFailure: Error, CustomStringConvertible {

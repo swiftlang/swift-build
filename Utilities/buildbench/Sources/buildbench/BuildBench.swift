@@ -124,11 +124,17 @@ struct BuildBench: AsyncParsableCommand {
     }
 
     private func printSummary(_ results: RunResults) {
-        let rows: [[String]] = results.benchmarks.map { result in
+        func row(_ label: String, _ summary: Summary) -> [String] {
+            [label, "\(summary.count)", formatSeconds(summary.min), formatSeconds(summary.median), formatSeconds(summary.mean), formatSeconds(summary.stddev)]
+        }
+        let rows: [[String]] = results.benchmarks.flatMap { result -> [[String]] in
             guard let wall = result.wallTime else {
-                return [result.name, "failed", "", "", "", ""]
+                return [[result.name, "failed", "", "", "", ""]]
             }
-            return [result.name, "\(wall.count)", formatSeconds(wall.min), formatSeconds(wall.median), formatSeconds(wall.mean), formatSeconds(wall.stddev)]
+            let taskRows = result.spec.taskTypes.compactMap { type in
+                result.taskTime?[type].map { row("  \(type) (total task time)", $0) }
+            }
+            return [row(result.name, wall)] + taskRows
         }
         let header = ["benchmark", "samples", "min", "median", "mean", "stddev"]
         let widths = header.indices.map { column in ([header] + rows).map { $0[column].count }.max() ?? 0 }

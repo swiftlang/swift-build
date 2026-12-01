@@ -31,6 +31,7 @@ struct BenchmarkSpec: Codable, Sendable {
     var environment: [String: String]
     var swiftpm: SwiftPMSpec?
     var xcode: XcodeSpec?
+    var taskTypes: [String]
 }
 
 struct RepositorySpec: Codable, Sendable {
@@ -74,6 +75,7 @@ extension BenchmarkSpec {
         environment = try c.decodeIfPresent([String: String].self, forKey: .environment) ?? [:]
         swiftpm = try c.decodeIfPresent(SwiftPMSpec.self, forKey: .swiftpm)
         xcode = try c.decodeIfPresent(XcodeSpec.self, forKey: .xcode)
+        taskTypes = try c.decodeIfPresent([String].self, forKey: .taskTypes) ?? []
     }
 }
 
@@ -144,6 +146,8 @@ extension BenchmarkSpec {
             try fail("benchmark name '\(name)' may only contain letters, digits, '-', '_' and '.'")
         }
         if samples < 1 { try fail("'samples' must be at least 1") }
+        if taskTypes.contains(where: \.isEmpty) { try fail("'taskTypes' must not contain empty names") }
+        if Set(taskTypes).count != taskTypes.count { try fail("'taskTypes' contains duplicates") }
         if warmups < 0 { try fail("'warmups' must not be negative") }
         switch buildSystem {
         case .swiftpm:

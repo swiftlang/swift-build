@@ -106,15 +106,39 @@ struct BenchmarkRunner {
             print(line)
 
             if !isWarmup {
+                let taskTimes = try await taskTimes(from: artifact)
+                for type in spec.taskTypes {
+                    if let timing = taskTimes?[type] {
+                        print("      \(type): \(timing.count) tasks, \(formatSeconds(timing.totalTime))")
+                    }
+                }
                 result.samples.append(.init(
                     wallTime: measurement.wallTime,
                     userTime: measurement.userTime,
                     systemTime: measurement.systemTime,
-                    artifact: FileManager.default.exists(artifact) ? artifact.path : nil
+                    artifact: FileManager.default.exists(artifact) ? artifact.path : nil,
+                    taskTimes: taskTimes
                 ))
             }
         }
         result.summarize()
+    }
+
+    private func taskTimes(from artifact: URL) async throws -> [String: TaskTypeTiming]? {
+        guard !spec.taskTypes.isEmpty else { return nil }
+        guard FileManager.default.exists(artifact) else {
+            throw TaskTimingError(description: "can't extract task timings: the build didn't write \(artifact.path)")
+        }
+        switch spec.buildSystem {
+        case .xcode:
+            return try await TaskTimings.fromResultBundle(
+                artifact,
+                taskTypes: spec.taskTypes,
+                scratchFile: artifact.deletingPathExtension().appendingPathExtension("build-log.json")
+            )
+        case .swiftpm:
+            return try TaskTimings.fromTraceEvents(artifact, taskTypes: spec.taskTypes)
+        }
     }
 
     private func resolveCommand() throws -> Command {

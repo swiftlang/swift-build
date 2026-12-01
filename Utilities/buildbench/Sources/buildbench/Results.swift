@@ -41,6 +41,7 @@ struct BenchmarkResult: Codable {
         var userTime: Double?
         var systemTime: Double?
         var artifact: String?
+        var taskTimes: [String: TaskTypeTiming]?
     }
 
     var name: String
@@ -50,12 +51,20 @@ struct BenchmarkResult: Codable {
     var wallTime: Summary?
     var userTime: Summary?
     var systemTime: Summary?
+    var taskTime: [String: Summary]?
     var error: String?
 
     mutating func summarize() {
         wallTime = Summary(samples.map(\.wallTime))
         userTime = Summary(samples.compactMap(\.userTime))
         systemTime = Summary(samples.compactMap(\.systemTime))
+        var totals: [String: [Double]] = [:]
+        for sample in samples {
+            for (type, timing) in sample.taskTimes ?? [:] {
+                totals[type, default: []].append(timing.totalTime)
+            }
+        }
+        taskTime = totals.isEmpty ? nil : totals.compactMapValues(Summary.init)
     }
 }
 
