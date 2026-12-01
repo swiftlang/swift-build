@@ -31,11 +31,23 @@ struct RunResults: Codable {
     var toolchain: String?
     var xcode: String?
     var swiftBuild: Source
+    var baselineSwiftBuild: Source?
     var swiftpm: Source?
     var benchmarks: [BenchmarkResult] = []
 }
 
 struct BenchmarkResult: Codable {
+    var name: String
+    var spec: BenchmarkSpec
+    var revision: String?
+    var candidate = Measurements()
+    var baseline: Measurements?
+    var comparison: Comparison?
+    var error: String?
+}
+
+/// The samples of one swift-build in a benchmark, and their summaries.
+struct Measurements: Codable {
     struct Sample: Codable {
         var wallTime: Double
         var userTime: Double?
@@ -44,15 +56,11 @@ struct BenchmarkResult: Codable {
         var taskTimes: [String: TaskTypeTiming]?
     }
 
-    var name: String
-    var spec: BenchmarkSpec
-    var revision: String?
     var samples: [Sample] = []
     var wallTime: Summary?
     var userTime: Summary?
     var systemTime: Summary?
     var taskTime: [String: Summary]?
-    var error: String?
 
     mutating func summarize() {
         wallTime = Summary(samples.map(\.wallTime))

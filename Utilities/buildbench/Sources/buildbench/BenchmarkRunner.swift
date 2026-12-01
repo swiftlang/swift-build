@@ -15,15 +15,26 @@ import Foundation
 struct BenchmarkRunner {
     var spec: BenchmarkSpec
     var tools: BuiltTools
+    var baselineTools: BuiltTools?
     var workDirectory: URL
     var verbose: Bool
 
+    private struct Side {
+        enum Kind: String {
+            case candidate, baseline
+        }
+        var kind: Kind
+        var tools: BuiltTools
+        var directory: URL
+
+        var buildDirectory: URL { directory.appending("build") }
+        var moduleCacheDirectory: URL { directory.appending("module-cache") }
+        var logDirectory: URL { directory.appending("logs") }
+        var artifactDirectory: URL { directory.appending("artifacts") }
+    }
+
     private var benchmarkDirectory: URL { workDirectory.appending("benchmarks").appending(spec.name) }
     private var sourceDirectory: URL { benchmarkDirectory.appending("source") }
-    private var buildDirectory: URL { benchmarkDirectory.appending("build") }
-    private var moduleCacheDirectory: URL { benchmarkDirectory.appending("module-cache") }
-    private var logDirectory: URL { benchmarkDirectory.appending("logs") }
-    private var artifactDirectory: URL { benchmarkDirectory.appending("artifacts") }
     private var projectDirectory: URL {
         spec.path.map { sourceDirectory.appending($0) } ?? sourceDirectory
     }
@@ -37,26 +48,25 @@ struct BenchmarkRunner {
         }
     }
 
-    private func log(_ name: String) -> URL? {
-        verbose ? nil : logDirectory.appending("\(name).log")
+    private func log(_ name: String, in directory: URL) -> URL? {
+        verbose ? nil : directory.appending("\(name).log")
     }
 
-    private func artifact(_ name: String) -> URL {
+    private func artifact(_ name: String, for side: Side) -> URL {
         switch spec.buildSystem {
         case .xcode:
-            return artifactDirectory.appending("\(name).xcresult")
+            return side.artifactDirectory.appending("\(name).xcresult")
         case .swiftpm:
-            return artifactDirectory.appending("\(name).trace.json")
+            return side.artifactDirectory.appending("\(name).trace.json")
         }
     }
 
     func run(into result: inout BenchmarkResult) async throws {
         print("==> Benchmark \(spec.name)" + (spec.description.map { ": \($0)" } ?? ""))
 
-        try FileManager.default.removeIfPresent(logDirectory)
-        try FileManager.default.makeDirectory(logDirectory)
-        try FileManager.default.removeIfPresent(artifactDirectory)
-        try FileManager.default.makeDirectory(artifactDirectory)
+        let benchmarkLogs = benchmarkDirectory.appending("logs")
+        try FileManager.default.removeIfPresent(benchmarkLogs)
+        try FileManager.default.makeDirectory(benchmarkLogs)
 
         print("    Checking out \(spec.repository.url) @ \(spec.repository.revision)")
         let commit = try await Git.checkout(
@@ -65,7 +75,7 @@ struct BenchmarkRunner {
             into: sourceDirectory,
             submodules: spec.repository.submodules,
             clean: true,
-            log: log("checkout")
+            log: log("checkout", in: benchmarkLogs)
         )
         result.revision = commit
         print("    \(commit)")
@@ -73,55 +83,76 @@ struct BenchmarkRunner {
             throw SpecError(description: "project directory \(projectDirectory.path) does not exist")
         }
 
-        try FileManager.default.removeIfPresent(buildDirectory)
-        try FileManager.default.removeIfPresent(moduleCacheDirectory)
-        try FileManager.default.makeDirectory(buildDirectory)
+        var sides = [Side(kind: .candidate, tools: tools, directory: benchmarkDirectory.appending("candidate"))]
+        if let baselineTools {
+            sides.append(Side(kind: .baseline, tools: baselineTools, directory: benchmarkDirectory.appending("baseline")))
+            result.baseline = Measurements()
+        }
+        let isComparison = sides.count > 1
 
-        print("    Resolving package dependencies")
-        try await resolveCommand().checked(log: log("resolve"))
-
-        let total = spec.warmups + spec.samples
-        for index in 0..<total {
-            let isWarmup = index < spec.warmups
-            let label = isWarmup ? "warmup \(index + 1)/\(spec.warmups)" : "sample \(index - spec.warmups + 1)/\(spec.samples)"
-            let logName = isWarmup ? "warmup-\(index + 1)" : "sample-\(index - spec.warmups + 1)"
-
-            if spec.cleanBuildDirectory {
-                try FileManager.default.removeContents(of: buildDirectory, preserving: preservedBuildEntries)
+        for side in sides {
+            for directory in [side.logDirectory, side.artifactDirectory, side.buildDirectory, side.moduleCacheDirectory] {
+                try FileManager.default.removeIfPresent(directory)
             }
-            if spec.cleanModuleCache {
-                try FileManager.default.removeIfPresent(moduleCacheDirectory)
+            for directory in [side.logDirectory, side.artifactDirectory, side.buildDirectory] {
+                try FileManager.default.makeDirectory(directory)
             }
-            if let prepareCommand = spec.prepareCommand {
-                try await Command(arguments: ["/bin/sh", "-c", prepareCommand], directory: projectDirectory)
-                    .checked(log: log("\(logName)-prepare"))
-            }
+            print("    Resolving package dependencies" + (isComparison ? " (\(side.kind.rawValue))" : ""))
+            try await resolveCommand(side).checked(log: log("resolve", in: side.logDirectory))
+        }
 
-            let artifact = artifact(logName)
-            let measurement = try await buildCommand(artifact: artifact).checked(log: log(logName))
-            var line = "    \(label): \(formatSeconds(measurement.wallTime))"
-            if let user = measurement.userTime, let system = measurement.systemTime {
-                line += " (user \(formatSeconds(user)), sys \(formatSeconds(system)))"
-            }
-            print(line)
+        for round in 0..<(spec.warmups + spec.samples) {
+            let isWarmup = round < spec.warmups
+            let number = isWarmup ? round + 1 : round - spec.warmups + 1
+            let label = isWarmup ? "warmup \(number)/\(spec.warmups)" : "sample \(number)/\(spec.samples)"
+            let logName = isWarmup ? "warmup-\(number)" : "sample-\(number)"
 
-            if !isWarmup {
+            for side in round.isMultiple(of: 2) ? sides : sides.reversed() {
+                if spec.cleanBuildDirectory {
+                    try FileManager.default.removeContents(of: side.buildDirectory, preserving: preservedBuildEntries)
+                }
+                if spec.cleanModuleCache {
+                    try FileManager.default.removeIfPresent(side.moduleCacheDirectory)
+                }
+                if let prepareCommand = spec.prepareCommand {
+                    try await Command(arguments: ["/bin/sh", "-c", prepareCommand], directory: projectDirectory)
+                        .checked(log: log("\(logName)-prepare", in: side.logDirectory))
+                }
+
+                let artifact = artifact(logName, for: side)
+                let measurement = try await buildCommand(side, artifact: artifact).checked(log: log(logName, in: side.logDirectory))
+                var line = "    \(label)" + (isComparison ? " (\(side.kind.rawValue))" : "") + ": \(formatSeconds(measurement.wallTime))"
+                if let user = measurement.userTime, let system = measurement.systemTime {
+                    line += " (user \(formatSeconds(user)), sys \(formatSeconds(system)))"
+                }
+                print(line)
+
+                guard !isWarmup else { continue }
                 let taskTimes = try await taskTimes(from: artifact)
                 for type in spec.taskTypes {
                     if let timing = taskTimes?[type] {
                         print("      \(type): \(timing.count) tasks, \(formatSeconds(timing.totalTime))")
                     }
                 }
-                result.samples.append(.init(
+                let sample = Measurements.Sample(
                     wallTime: measurement.wallTime,
                     userTime: measurement.userTime,
                     systemTime: measurement.systemTime,
                     artifact: FileManager.default.exists(artifact) ? artifact.path : nil,
                     taskTimes: taskTimes
-                ))
+                )
+                switch side.kind {
+                case .candidate: result.candidate.samples.append(sample)
+                case .baseline: result.baseline?.samples.append(sample)
+                }
             }
         }
-        result.summarize()
+
+        result.candidate.summarize()
+        result.baseline?.summarize()
+        if let baseline = result.baseline {
+            result.comparison = Comparison(baseline: baseline, candidate: result.candidate)
+        }
     }
 
     private func taskTimes(from artifact: URL) async throws -> [String: TaskTypeTiming]? {
@@ -141,33 +172,33 @@ struct BenchmarkRunner {
         }
     }
 
-    private func resolveCommand() throws -> Command {
+    private func resolveCommand(_ side: Side) throws -> Command {
         switch spec.buildSystem {
         case .swiftpm:
-            let bin = try swiftpmBinDirectory()
+            let bin = try swiftpmBinDirectory(side)
             return Command(
-                arguments: [bin.appending("swift-package").path, "--package-path", projectDirectory.path, "--scratch-path", buildDirectory.path, "resolve"],
+                arguments: [bin.appending("swift-package").path, "--package-path", projectDirectory.path, "--scratch-path", side.buildDirectory.path, "resolve"],
                 environment: spec.environment
             )
         case .xcode:
             return Command(
-                arguments: ["xcrun", "xcodebuild", "-resolvePackageDependencies"] + xcodebuildCommonArguments(),
+                arguments: ["xcrun", "xcodebuild", "-resolvePackageDependencies"] + xcodebuildCommonArguments(side),
                 directory: projectDirectory,
-                environment: try xcodeEnvironment()
+                environment: try xcodeEnvironment(side)
             )
         }
     }
 
-    private func buildCommand(artifact: URL) throws -> Command {
+    private func buildCommand(_ side: Side, artifact: URL) throws -> Command {
         switch spec.buildSystem {
         case .swiftpm:
             let options = spec.swiftpm ?? SwiftPMSpec()
             var args = [
-                try swiftpmBinDirectory().appending("swift-build").path,
+                try swiftpmBinDirectory(side).appending("swift-build").path,
                 "--package-path", projectDirectory.path,
-                "--scratch-path", buildDirectory.path,
+                "--scratch-path", side.buildDirectory.path,
                 "--configuration", options.configuration,
-                "-Xswiftc", "-module-cache-path", "-Xswiftc", moduleCacheDirectory.path,
+                "-Xswiftc", "-module-cache-path", "-Xswiftc", side.moduleCacheDirectory.path,
                 "--trace-events-file", artifact.path,
             ]
             if let product = options.product { args += ["--product", product] }
@@ -179,16 +210,16 @@ struct BenchmarkRunner {
         case .xcode:
             let options = spec.xcode ?? XcodeSpec()
             let args = ["xcrun", "xcodebuild"]
-                + xcodebuildCommonArguments()
+                + xcodebuildCommonArguments(side)
                 + options.arguments
                 + ["-resultBundlePath", artifact.path]
-                + ["MODULE_CACHE_DIR=\(moduleCacheDirectory.path)"]
+                + ["MODULE_CACHE_DIR=\(side.moduleCacheDirectory.path)"]
                 + options.actions
-            return Command(arguments: args, directory: projectDirectory, environment: try xcodeEnvironment())
+            return Command(arguments: args, directory: projectDirectory, environment: try xcodeEnvironment(side))
         }
     }
 
-    private func xcodebuildCommonArguments() -> [String] {
+    private func xcodebuildCommonArguments(_ side: Side) -> [String] {
         let options = spec.xcode ?? XcodeSpec()
         var args: [String] = []
         if let workspace = options.workspace { args += ["-workspace", workspace] }
@@ -196,20 +227,20 @@ struct BenchmarkRunner {
         if let scheme = options.scheme { args += ["-scheme", scheme] }
         if let configuration = options.configuration { args += ["-configuration", configuration] }
         if let destination = options.destination { args += ["-destination", destination] }
-        args += ["-derivedDataPath", buildDirectory.path]
+        args += ["-derivedDataPath", side.buildDirectory.path]
         return args
     }
 
-    private func xcodeEnvironment() throws -> [String: String] {
-        guard let bundle = tools.buildServiceBundle else {
-            throw SpecError(description: "internal error: swift-build was not built")
+    private func xcodeEnvironment(_ side: Side) throws -> [String: String] {
+        guard let bundle = side.tools.buildServiceBundle else {
+            throw SpecError(description: "internal error: swift-build (\(side.kind.rawValue)) was not built")
         }
         return spec.environment.merging(["XCBBUILDSERVICE_PATH": bundle.path]) { _, new in new }
     }
 
-    private func swiftpmBinDirectory() throws -> URL {
-        guard let bin = tools.swiftpmBinDirectory else {
-            throw SpecError(description: "internal error: SwiftPM was not built")
+    private func swiftpmBinDirectory(_ side: Side) throws -> URL {
+        guard let bin = side.tools.swiftpmBinDirectory else {
+            throw SpecError(description: "internal error: SwiftPM (\(side.kind.rawValue)) was not built")
         }
         return bin
     }

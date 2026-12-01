@@ -41,6 +41,20 @@ enum Git {
         return commit
     }
 
+    static func resolveCommit(_ revision: String, in directory: URL) async -> String? {
+        try? await git(directory, "rev-parse", "--verify", "--quiet", "\(revision)^{commit}").capture()
+    }
+
+    static func worktree(of repository: URL, at directory: URL, commit: String, log: URL?) async throws {
+        if FileManager.default.exists(directory.appending(".git")) {
+            try await git(directory, "checkout", "--force", "--detach", commit).checked(log: log)
+        } else {
+            try FileManager.default.removeIfPresent(directory)
+            try await git(repository, "worktree", "prune").checked(log: log)
+            try await git(repository, "worktree", "add", "--force", "--detach", directory.path, commit).checked(log: log)
+        }
+    }
+
     static func describe(_ directory: URL) async -> (revision: String, dirty: Bool)? {
         guard let revision = try? await git(directory, "rev-parse", "HEAD").capture(),
               let status = try? await git(directory, "status", "--porcelain", "--untracked-files=no").capture() else {
