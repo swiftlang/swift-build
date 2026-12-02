@@ -1518,7 +1518,7 @@ internal final class OperationSystemAdaptor: SWBLLBuild.BuildSystemDelegate, Act
         self.priorBuildDescription = priorBuildDescription
         self._progressStatistics = BuildOperation.ProgressStatistics(numCommandsLowerBound: operation.buildDescription.targetTaskCounts.values.reduce(0, { $0 + $1 }))
         self.core = core
-        self.dynamicOperationContext = DynamicTaskOperationContext(core: core, definingTargetsByModuleName: operation.buildDescription.definingTargetsByModuleName)
+        self.dynamicOperationContext = DynamicTaskOperationContext(core: core, buildCommand: operation.request.buildCommand, definingTargetsByModuleName: operation.buildDescription.definingTargetsByModuleName)
         self.queue = SWBQueue(label: "SWBBuildSystem.OperationSystemAdaptor.queue", qos: operation.request.qos, autoreleaseFrequency: .workItem)
     }
 
@@ -1533,7 +1533,7 @@ internal final class OperationSystemAdaptor: SWBLLBuild.BuildSystemDelegate, Act
         startedTargets.removeAll()
         preparedTaskCounts.removeAll()
         completedTaskCounts.removeAll()
-        await dynamicOperationContext.reset(completionToken: dynamicOperationContext.waitForCompletion())
+        await dynamicOperationContext.reset(buildCommand: operation.request.buildCommand, completionToken: dynamicOperationContext.waitForCompletion())
         await queue.sync {
             self.isCompleted = false
             self._progressStatistics.reset()
@@ -1622,7 +1622,7 @@ internal final class OperationSystemAdaptor: SWBLLBuild.BuildSystemDelegate, Act
             }
 
             // Reset the DynamicOperationContext to free cached info from the finished build.
-            self.dynamicOperationContext.reset(completionToken: completionToken)
+            self.dynamicOperationContext.reset(buildCommand: self.operation.request.buildCommand, completionToken: completionToken)
         }
     }
 
