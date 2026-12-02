@@ -514,7 +514,7 @@ if useLocalDependencies {
     }
 } else {
     /// When not using local dependencies, the branch to use for llbuild and TSC repositories.
-    let relatedDependenciesBranch = "release/6.5.x"
+    let relatedDependenciesBranch = "main"
 
     package.dependencies += [
         .package(url: "https://github.com/swiftlang/swift-driver.git", branch: relatedDependenciesBranch),
