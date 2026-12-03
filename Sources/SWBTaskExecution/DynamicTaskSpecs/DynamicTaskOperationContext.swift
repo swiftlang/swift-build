@@ -34,8 +34,12 @@ public final class DynamicTaskOperationContext {
     }
     private let casfsSearchPathIngestionCache: SWBMutex<[SearchPathIngestionKey: String]> = .init([:])
 
-    package init(core: Core, definingTargetsByModuleName: [String: OrderedSet<ConfiguredTarget>]) {
+    /// The build command of the current build.
+    package private(set) var buildCommand: BuildCommand
+
+    package init(core: Core, buildCommand: BuildCommand, definingTargetsByModuleName: [String: OrderedSet<ConfiguredTarget>]) {
         self.core = core
+        self.buildCommand = buildCommand
         self.clangModuleDependencyGraph = ClangModuleDependencyGraph(core: core, definingTargetsByModuleName: definingTargetsByModuleName)
         self.swiftModuleDependencyGraph = SwiftModuleDependencyGraph()
         self.compilationCachingUploader = CompilationCachingUploader()
@@ -105,8 +109,9 @@ public final class DynamicTaskOperationContext {
         return DynamicTaskOperationContextCompletionToken()
     }
 
-    package func reset(completionToken: consuming DynamicTaskOperationContextCompletionToken) {
+    package func reset(buildCommand: BuildCommand, completionToken: consuming DynamicTaskOperationContextCompletionToken) {
         completionToken.run {
+            self.buildCommand = buildCommand
             self.clangModuleDependencyGraph = ClangModuleDependencyGraph(core: core, definingTargetsByModuleName: clangModuleDependencyGraph.definingTargetsByModuleName)
             self.swiftModuleDependencyGraph = SwiftModuleDependencyGraph()
             self.compilationCachingUploader = CompilationCachingUploader()
