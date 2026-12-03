@@ -587,7 +587,7 @@ public struct TaskOrderingOptions: OptionSet, CustomDebugStringConvertible, Send
 
     public static let outputForCASSandbox = TaskOrderingOptions(1 << 1)
 
-    public static let objcOutputForCASSandbox = TaskOrderingOptions(1 << 11)
+    public static let objcOutputForCASSandbox = TaskOrderingOptions(1 << 12)
 
     /// Tasks for compiling an indexable source file.
     public static let compilationForIndexableSourceFile = TaskOrderingOptions(1 << 2)
@@ -624,12 +624,13 @@ public struct TaskOrderingOptions: OptionSet, CustomDebugStringConvertible, Send
     public static let explicitModulesForIndex = TaskOrderingOptions(1 << 11)
 
     /// Tasks that neither the target-end gate nor their producer's phase-end gate waits for.
-    public static let excludedFromTargetEnd = TaskOrderingOptions(1 << 12)
+    public static let excludedFromTargetEnd = TaskOrderingOptions(1 << 13)
 
     public var debugDescription: String {
         return "<TaskOrderingOptions [" + [
             "compilation": .compilation,
             "outputForCASSandbox": .outputForCASSandbox,
+            "objcOutputForCASSandbox": .objcOutputForCASSandbox,
             "compilationForIndexableSourceFile": .compilationForIndexableSourceFile,
             "linking": .linking,
 
