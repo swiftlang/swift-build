@@ -182,7 +182,7 @@ fileprivate struct LinkerTests: CoreBasedTests {
     /// * The clang output on Windows has paths that have double slashes, not
     ///   quite valid command quoted. i.e. "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC"
     ///   This needs to be taken into account.
-    @Test(.requireSDKs(.host), .skipInGitHubActions("GitHub actions runners symlink Xcode installs and break this test"))
+    @Test(.requireSDKs(.host))
     func alternateLinkerSelection() async throws {
         let runDestination: RunDestinationInfo = .host
         let swiftVersion = try await self.swiftVersion
@@ -264,7 +264,9 @@ fileprivate struct LinkerTests: CoreBasedTests {
                             }
                         }
                         let cleanedLinkerOutput = output.asString.replacingOccurrences(of: "\\\\", with: "\\")
-                        #expect(installedLinkerPaths.map { $0.str }.contains(where: cleanedLinkerOutput.contains), "The default linker chosen by clang is not among the known installed linker paths: \(installedLinkerPaths.map { $0.str }.joined(separator: ", ")). The default linker is indicated by clang's output:\n\(cleanedLinkerOutput)")
+                        // clang may run the linker from its resolved directory.
+                        let knownLinkerPaths = installedLinkerPaths.flatMap { [$0.str, (try? $0.dirname.resolveSymlink(fs: localFS))?.join($0.basename).str].compactMap { $0 } }
+                        #expect(knownLinkerPaths.contains(where: cleanedLinkerOutput.contains), "The default linker chosen by clang is not among the known installed linker paths: \(knownLinkerPaths.joined(separator: ", ")). The default linker is indicated by clang's output:\n\(cleanedLinkerOutput)")
                     }
                 }
                 // The swift-driver may emit this warning when it can't write incremental build state (e.g. permission issues in some CI environments).
