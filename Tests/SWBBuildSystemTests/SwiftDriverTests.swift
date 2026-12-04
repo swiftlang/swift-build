@@ -2529,14 +2529,15 @@ fileprivate struct SwiftDriverTests: CoreBasedTests {
                     results.checkNoTask(.matchTargetName("TargetA"), .matchRuleType(ruleInfoType))
                 }
 
-                let batchedSubtaskUpToDateCount = results.events.filter {
-                    if case .previouslyBatchedSubtaskUpToDate = $0 {
-                        return true
+                // The skipped file3.swift is reported with the signature its compile was shown under.
+                let batchedSubtaskUpToDateSignatures = results.events.compactMap {
+                    if case .previouslyBatchedSubtaskUpToDate(let signature) = $0 {
+                        return signature
                     } else {
-                        return false
+                        return nil
                     }
-                }.count
-                #expect(batchedSubtaskUpToDateCount == 1)
+                }
+                #expect(batchedSubtaskUpToDateSignatures == [SwiftCompilerSpec.computeRuleInfoAndSignatureForPerFileVirtualBatchSubtask(variant: "normal", slice: "arm64e", path: SRCROOT.join("Sources/file3.swift")).1])
             }
 
             // Another null build
