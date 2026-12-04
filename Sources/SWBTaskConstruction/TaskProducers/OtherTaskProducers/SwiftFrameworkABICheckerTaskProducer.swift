@@ -60,7 +60,11 @@ fileprivate func getGeneratedBaselineFilePath(_ context: TaskProducerContext, _ 
 
 final class SwiftFrameworkABICheckerTaskProducer: PhasedTaskProducer, TaskProducer {
     override var defaultTaskOrderingOptions: TaskOrderingOptions {
-        return .immediate
+        // Nothing consumes the check's output, so it still runs and can fail the build without holding up postprocessing or downstream targets.
+        guard SWBFeatureFlag.enableSwiftABICheckOutsideTargetEnd.value, context.globalProductPlan.planRequest.buildRequest.useParallelTargets else {
+            return .immediate
+        }
+        return [.immediate, .excludedFromTargetEnd]
     }
 
     func generateTasks() async -> [any PlannedTask]

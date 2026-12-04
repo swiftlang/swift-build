@@ -1282,8 +1282,10 @@ public final class TargetTaskProducerContext: TaskProducerContext {
             mustPrecede.append(modulesReadyTask)
         }
 
-        // All tasks are ordered before the target-end task.
-        mustPrecede.append(targetEndTask)
+        // Tasks are ordered before the target-end task unless they opt out of it.
+        if !options.contains(.excludedFromTargetEnd) {
+            mustPrecede.append(targetEndTask)
+        }
         // Tasks which contribute to the unsigned product are ordered before the unsigned-product-ready task.
         if options.contains(.unsignedProductRequirement) {
             mustPrecede.append(unsignedProductReadyTask)
@@ -1931,7 +1933,9 @@ class PhasedProducerBasedTaskGenerationDelegate: ProducerBasedTaskGenerationDele
         if !orderingOptions.contains(.ignorePhaseOrdering) {
             builder.inputs += phaseStartNodes
         }
-        builder.mustPrecede.append(phaseEndTask)
+        if !orderingOptions.contains(.excludedFromTargetEnd) {
+            builder.mustPrecede.append(phaseEndTask)
+        }
 
         super.createTask(&builder)
     }

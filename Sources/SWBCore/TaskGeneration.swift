@@ -628,6 +628,9 @@ public struct TaskOrderingOptions: OptionSet, CustomDebugStringConvertible, Send
     /// Tasks that build a target's explicit module dependencies for index preparation; the target's own 'prepare-for-index' marker is ordered after them.
     public static let explicitModulesForIndex = TaskOrderingOptions(1 << 11)
 
+    /// Tasks that neither the target-end gate nor their producer's phase-end gate waits for.
+    public static let excludedFromTargetEnd = TaskOrderingOptions(1 << 12)
+
     public var debugDescription: String {
         return "<TaskOrderingOptions [" + [
             "compilation": .compilation,
@@ -644,6 +647,7 @@ public struct TaskOrderingOptions: OptionSet, CustomDebugStringConvertible, Send
             "scanning": .scanning,
             "ignorePhaseOrdering": .ignorePhaseOrdering,
             "explicitModulesForIndex": .explicitModulesForIndex,
+            "excludedFromTargetEnd": .excludedFromTargetEnd,
             ].compactMap { (description, rawValue) -> String? in
                 return self.contains(rawValue) ? description : nil
         }.joined(separator: ", ") + "]>"

@@ -507,6 +507,171 @@ fileprivate struct SwiftABICheckerTaskConstructionTests: CoreBasedTests {
         }
     }
 
+    private func targetEndOrderingProject(_ buildSettings: [String: String] = [:]) async throws -> TestProject {
+        let baseSettings = try await [
+            "ARCHS": "arm64",
+            "SDKROOT": "iphoneos",
+            "PRODUCT_NAME": "$(TARGET_NAME)",
+            "RUN_SWIFT_ABI_CHECKER_TOOL": "YES",
+            "SWIFT_EXEC": swiftCompilerPath.str,
+            "SWIFT_VERSION": swiftVersion,
+            "CODE_SIGNING_ALLOWED": "NO",
+            "BUILD_LIBRARY_FOR_DISTRIBUTION": "YES",
+            "TAPI_EXEC": tapiToolPath.str,
+        ]
+        return try await TestProject(
+            "aProject",
+            sourceRoot: Path("/TEST"),
+            groupTree: TestGroup(
+                "SomeFiles", path: "Sources",
+                children: [
+                    TestFile("Fwk.swift"),
+                    TestFile("Downstream.swift"),
+                ]),
+            buildConfigurations: [
+                TestBuildConfiguration("Debug", buildSettings: baseSettings.merging(buildSettings) { _, override in override })
+            ],
+            targets: [
+                TestStandardTarget(
+                    "Fwk",
+                    type: .framework,
+                    buildPhases: [
+                        TestSourcesBuildPhase(["Fwk.swift"])
+                    ]),
+                TestStandardTarget(
+                    "Downstream",
+                    type: .framework,
+                    buildPhases: [
+                        TestSourcesBuildPhase(["Downstream.swift"])
+                    ],
+                    dependencies: ["Fwk"]),
+            ])
+    }
+
+    /// Whether nothing consumes the task's outputs or must follow it, which makes it a root of the build description.
+    private func isBuildRoot(_ task: any PlannedTask, in results: TaskConstructionTester.PlanningResults) -> Bool {
+        return task.mustPrecede.isEmpty && !results.buildPlan.tasks.contains { other in
+            other.inputs.contains { input in task.outputs.contains { $0 === input } }
+        }
+    }
+
+    /// Checks that each of Fwk's `abiCheckCount` CheckSwiftABI tasks is ordered before Fwk's `-end` gate and Downstream's `-entry` gate when `blocksTargetEnd`, and is a root of the build description otherwise.
+    private func checkTargetEndOrdering(_ results: TaskConstructionTester.PlanningResults, abiCheckCount: Int, blocksTargetEnd: Bool, sourceLocation: SourceLocation = #_sourceLocation) {
+        results.checkTask(.gateTask("Fwk", suffix: "end")) { targetEnd in
+            results.checkTask(.gateTask("Downstream", suffix: "entry")) { downstreamEntry in
+                results.checkTasks(.matchTargetName("Fwk"), .matchRuleType("CheckSwiftABI")) { abiChecks in
+                    #expect(abiChecks.count == abiCheckCount, sourceLocation: sourceLocation)
+                    for abiCheck in abiChecks {
+                        #expect(isBuildRoot(abiCheck, in: results) == !blocksTargetEnd, sourceLocation: sourceLocation)
+                        if blocksTargetEnd {
+                            results.checkTaskFollows(targetEnd, antecedent: abiCheck, sourceLocation: sourceLocation)
+                            results.checkTaskFollows(downstreamEntry, antecedent: abiCheck, sourceLocation: sourceLocation)
+                        } else {
+                            results.checkTaskDoesNotFollow(targetEnd, antecedent: abiCheck, sourceLocation: sourceLocation)
+                            results.checkTaskDoesNotFollow(downstreamEntry, antecedent: abiCheck, sourceLocation: sourceLocation)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test(.requireSDKs(.iOS))
+    func swiftABICheckerDoesNotBlockTargetEnd() async throws {
+        let testProject = try await targetEndOrderingProject(["ARCHS": "arm64 arm64e"])
+        let tester = try await TaskConstructionTester(getCore(), testProject)
+        await tester.checkBuild(BuildParameters(action: .build, configuration: "Debug"), runDestination: .anyiOSDevice, targetName: "Downstream") { results in
+            results.checkNoDiagnostics()
+            checkTargetEndOrdering(results, abiCheckCount: 2, blocksTargetEnd: false)
+        }
+    }
+
+    @Test(.requireSDKs(.iOS))
+    func swiftABICheckerBlocksTargetEndWhenTargetsBuildSerially() async throws {
+        let testProject = try await targetEndOrderingProject()
+        let tester = try await TaskConstructionTester(getCore(), testProject)
+        let parameters = BuildParameters(action: .build, configuration: "Debug")
+        let downstream = try #require(tester.workspace.projects[0].targets.first { $0.name == "Downstream" })
+        let buildRequest = BuildRequest(parameters: parameters, buildTargets: [BuildRequest.BuildTargetInfo(parameters: parameters, target: downstream)], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: false, useDryRun: false)
+        await tester.checkBuild(parameters, runDestination: .anyiOSDevice, buildRequest: buildRequest) { results in
+            checkTargetEndOrdering(results, abiCheckCount: 1, blocksTargetEnd: true)
+        }
+    }
+
+    @Test(.requireSDKs(.iOS))
+    func swiftABICheckerBlocksTargetEndInSingleTargetSerialBuilds() async throws {
+        let testProject = try await targetEndOrderingProject()
+        let tester = try await TaskConstructionTester(getCore(), testProject)
+        let parameters = BuildParameters(action: .build, configuration: "Debug")
+        let framework = try #require(tester.workspace.projects[0].targets.first { $0.name == "Fwk" })
+        let buildRequest = BuildRequest(parameters: parameters, buildTargets: [BuildRequest.BuildTargetInfo(parameters: parameters, target: framework)], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: false, useDryRun: false)
+        await tester.checkBuild(parameters, runDestination: .anyiOSDevice, buildRequest: buildRequest) { results in
+            results.checkTask(.matchTargetName("Fwk"), .matchRuleType("CheckSwiftABI")) { abiCheck in
+                #expect(!isBuildRoot(abiCheck, in: results))
+                results.checkTask(.gateTask("Fwk", suffix: "end")) { targetEnd in
+                    results.checkTaskFollows(targetEnd, antecedent: abiCheck)
+                }
+            }
+        }
+    }
+
+    @Test(.requireSDKs(.iOS), .userDefaults(["EnableSwiftABICheckOutsideTargetEnd": "0"]))
+    func swiftABICheckerBlocksTargetEndWhenFlagIsDisabled() async throws {
+        let testProject = try await targetEndOrderingProject(["ARCHS": "arm64 arm64e"])
+        let tester = try await TaskConstructionTester(getCore(), testProject)
+        await tester.checkBuild(BuildParameters(action: .build, configuration: "Debug"), runDestination: .anyiOSDevice, targetName: "Downstream") { results in
+            results.checkNoDiagnostics()
+            checkTargetEndOrdering(results, abiCheckCount: 2, blocksTargetEnd: true)
+        }
+    }
+
+    /// Checks that, in an install build, the CheckSwiftABI task follows the swiftmodule and swiftinterface copies into the product, and that CodeSign, Strip and GenerateTAPI follow it exactly when `blocksPostprocessing`.
+    private func checkInstallOrdering(blocksPostprocessing: Bool) async throws {
+        let testProject = try await targetEndOrderingProject([
+            "DEPLOYMENT_POSTPROCESSING": "YES",
+            "CODE_SIGNING_ALLOWED": "YES",
+            "GENERATE_INFOPLIST_FILE": "YES",
+            "CODE_SIGN_IDENTITY": "-",
+            "AD_HOC_CODE_SIGNING_ALLOWED": "YES",
+            "STRIP_INSTALLED_PRODUCT": "YES",
+            "GENERATE_TEXT_BASED_STUBS": "YES",
+        ])
+        let tester = try await TaskConstructionTester(getCore(), testProject)
+        await tester.checkBuild(BuildParameters(action: .install, configuration: "Debug"), runDestination: .anyiOSDevice, targetName: "Fwk") { results in
+            results.checkNoDiagnostics()
+            results.checkTask(.matchTargetName("Fwk"), .matchRuleType("CheckSwiftABI")) { abiCheck in
+                #expect(isBuildRoot(abiCheck, in: results) == !blocksPostprocessing)
+                for copy in ["arm64-apple-ios.swiftmodule", "arm64-apple-ios.swiftinterface"] {
+                    results.checkTask(.matchTargetName("Fwk"), .matchRuleType("Copy"), .matchRuleItemBasename(copy)) { copyTask in
+                        results.checkTaskFollows(abiCheck, antecedent: copyTask)
+                    }
+                }
+                for ruleType in ["CodeSign", "Strip", "GenerateTAPI"] {
+                    results.checkTasks(.matchTargetName("Fwk"), .matchRuleType(ruleType)) { postprocessingTasks in
+                        #expect(!postprocessingTasks.isEmpty, "no \(ruleType) task")
+                        for postprocessingTask in postprocessingTasks {
+                            if blocksPostprocessing {
+                                results.checkTaskFollows(postprocessingTask, antecedent: abiCheck)
+                            } else {
+                                results.checkTaskDoesNotFollow(postprocessingTask, antecedent: abiCheck)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test(.requireSDKs(.iOS))
+    func swiftABICheckerDoesNotBlockInstallPostprocessing() async throws {
+        try await checkInstallOrdering(blocksPostprocessing: false)
+    }
+
+    @Test(.requireSDKs(.iOS), .userDefaults(["EnableSwiftABICheckOutsideTargetEnd": "0"]))
+    func swiftABICheckerBlocksInstallPostprocessingWhenFlagIsDisabled() async throws {
+        try await checkInstallOrdering(blocksPostprocessing: true)
+    }
+
     @Test(.requireSDKs(.iOS))
     func swiftABICheckerDriverNoBaseline() async throws {
         let fs = PseudoFS()
