@@ -714,7 +714,7 @@ fileprivate struct IndexBuildTaskConstructionTests: CoreBasedTests {
 
         let tester = try await TaskConstructionTester(getCore(), project)
         try await tester.checkIndexBuild() { results in
-            results.checkTask(.matchTargetName("AppTarget"), .matchRuleItem("SwiftDriver Compilation Requirements")) { task in
+            try results.checkTask(.matchTargetName("AppTarget"), .matchRuleItem("SwiftDriver Compilation Requirements")) { task in
                 if enabled {
                     task.checkCommandLineContains(["-Xfrontend", "-experimental-lazy-typecheck"])
                     task.checkCommandLineContains(["-Xfrontend", "-experimental-skip-non-exportable-decls"])
@@ -722,6 +722,13 @@ fileprivate struct IndexBuildTaskConstructionTests: CoreBasedTests {
                     task.checkCommandLineDoesNotContain("-experimental-lazy-typecheck")
                     task.checkCommandLineDoesNotContain("-experimental-skip-non-exportable-decls")
                 }
+
+                // The prepare task's flags must not leak into the arguments SourceKit uses for live issues.
+                let indexingInfo = task.generateIndexingInfo(input: .fullInfo)
+                let info = try #require(indexingInfo.only?.indexingInfo as? SwiftSourceFileIndexingInfo)
+                let commandLine = try #require(info.propertyListItem.dictValue?["swiftASTCommandArguments"]?.stringArrayValue)
+                #expect(!commandLine.contains("-experimental-lazy-typecheck"))
+                #expect(!commandLine.contains("-experimental-skip-non-exportable-decls"))
             }
             results.checkNoDiagnostics()
         }
