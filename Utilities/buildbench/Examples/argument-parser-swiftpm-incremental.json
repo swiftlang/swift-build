@@ -1,0 +1,17 @@
+{
+  "name": "argument-parser-swiftpm-incremental",
+  "description": "Incremental rebuild of swift-argument-parser after touching one file",
+  "buildSystem": "swiftpm",
+  "repository": {
+    "url": "https://github.com/apple/swift-argument-parser.git",
+    "revision": "6a52f3251125d74daf04fcbd5e6f08a75d074382"
+  },
+  "samples": 10,
+  "warmups": 1,
+  "cleanBuildDirectory": false,
+  "cleanModuleCache": false,
+  "prepareCommand": "touch Sources/ArgumentParser/Parsing/ArgumentSet.swift",
+  "swiftpm": {
+    "configuration": "debug"
+  }
+}

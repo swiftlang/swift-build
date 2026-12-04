@@ -36,5 +36,8 @@ xcuserdata
 /.swiftpm
 Package.resolved
 
+# Ignore buildbench working directory
+/.buildbench
+
 # Ignore docc preview build dir
 */.docc-build/

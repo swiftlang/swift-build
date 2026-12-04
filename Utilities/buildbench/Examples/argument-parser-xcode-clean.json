@@ -1,0 +1,19 @@
+{
+  "name": "argument-parser-xcode-clean",
+  "description": "Clean build of swift-argument-parser with xcodebuild",
+  "buildSystem": "xcode",
+  "repository": {
+    "url": "https://github.com/apple/swift-argument-parser.git",
+    "revision": "6a52f3251125d74daf04fcbd5e6f08a75d074382"
+  },
+  "samples": 5,
+  "warmups": 1,
+  "cleanBuildDirectory": true,
+  "cleanModuleCache": true,
+  "xcode": {
+    "scheme": "swift-argument-parser-Package",
+    "configuration": "Debug",
+    "destination": "generic/platform=macOS",
+    "arguments": ["-skipPackagePluginValidation", "-skipMacroValidation"]
+  }
+}
