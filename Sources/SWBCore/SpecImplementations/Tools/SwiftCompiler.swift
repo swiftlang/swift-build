@@ -163,7 +163,9 @@ public struct SwiftSourceFileIndexingInfo: SourceFileIndexingInfo {
     ]
     private static let removeFrontendFlags: Set<ByteString> = [
         "-experimental-skip-non-inlinable-function-bodies",
-        "-experimental-skip-all-function-bodies"
+        "-experimental-skip-all-function-bodies",
+        "-experimental-lazy-typecheck",
+        "-experimental-skip-non-exportable-decls"
     ]
 
     private static let removeFrontendArgs: Set<ByteString> = [
