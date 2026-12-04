@@ -20,6 +20,9 @@ public import SWBLibc
 @_exported public import llbuildSwift
 #endif
 
+/// Whether the linked llbuild accepts the `scan-inputs-in-parallel` phony command attribute (C API version 23). Older versions reject unknown attributes, so clients must not emit it unless this is true.
+public let llbuildSupportsScanningInputsInParallel: Bool = llb_get_api_version() >= 23
+
 // Filesystem adaptors for SWBLLBuild.FileSystem.
 extension SWBUtil.FileInfo: SWBLLBuild.FileInfo {
 

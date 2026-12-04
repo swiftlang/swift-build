@@ -272,6 +272,9 @@ public final class GateTask: PlannedTask, Sendable {
     /// Gate tasks do not support always execute mode.
     public var alwaysExecuteTask: Bool { false }
 
+    /// Whether llbuild scans this gate's inputs in parallel instead of one at a time.
+    public let scansInputsInParallel: Bool
+
     public var priority: TaskPriority { .gate }
 
     public var repairViaOwnershipAnalysis: Bool { false }
@@ -306,6 +309,7 @@ public final class GateTask: PlannedTask, Sendable {
         self.inputs = builder.inputs
         self.outputs = builder.outputs
         self.mustPrecede = builder.mustPrecede.map{ UnownedPlannedTask($0) }
+        self.scansInputsInParallel = builder.scansInputsInParallel
         // FIXME: It seems unfortunate that GateTask has to take an ExecutableTask, but I think that the BuildDescription expects that every PlannedTask will have an ExecutableTask.
         self.execTask = execTask
     }
