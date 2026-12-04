@@ -116,6 +116,8 @@ final class TargetOrderTaskProducer: StandardTaskProducer, TaskProducer {
 
     private let reportedMissingGateNodes = SWBMutex<Set<String>>([])
 
+    private let scansStartGateInputsInParallel = SWBFeatureFlag.enableScanningStartGateInputsInParallel.value
+
     init(_ context: TargetTaskProducerContext, targetTaskInfo: TargetGateNodes) {
         self.targetGateNodes = targetTaskInfo
         self.targetContext = context
@@ -226,7 +228,7 @@ final class TargetOrderTaskProducer: StandardTaskProducer, TaskProducer {
             $0.makeGate()
             $0.targetDependencies = resolvedTargetDependencies
             // The upstream gates this waits on never change value, so a one-at-a-time scan would rebuild those targets one at a time.
-            $0.scansInputsInParallel = SWBFeatureFlag.enableScanningStartGateInputsInParallel.value
+            $0.scansInputsInParallel = scansStartGateInputsInParallel
         })
     }
 
