@@ -225,6 +225,8 @@ final class TargetOrderTaskProducer: StandardTaskProducer, TaskProducer {
             $0.forTarget = context.configuredTarget
             $0.makeGate()
             $0.targetDependencies = resolvedTargetDependencies
+            // The upstream gates this waits on never change value, so a one-at-a-time scan would rebuild those targets one at a time.
+            $0.scansInputsInParallel = SWBFeatureFlag.enableScanningStartGateInputsInParallel.value
         })
     }
 
