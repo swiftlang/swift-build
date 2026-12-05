@@ -1039,8 +1039,8 @@ fileprivate struct PreviewsBuildOperationTests: CoreBasedTests {
                 }
 
                 let previewInfoInput = TaskGeneratePreviewInfoInput.thunkInfo(sourceFile: srcRoot.join("Sources/main.swift"), thunkVariantSuffix: "selection")
-
-                try await tester.checkBuild(parameters: BuildParameters(configuration: "Debug"), runDestination: .anyiOSDevice) { results in
+                let parameters = BuildParameters(configuration: "Debug", overrides: ["MODULE_CACHE_DIR": srcRoot.join("build/ModuleCache").str])
+                try await tester.checkBuild(parameters: parameters, runDestination: .anyiOSDevice) { results in
                     results.checkNoDiagnostics()
                     let buildDescription = results.buildDescription
                     let targets = buildDescription.allConfiguredTargets.sorted { $0.target.name < $1.target.name }
@@ -1479,6 +1479,7 @@ fileprivate struct PreviewsBuildOperationTests: CoreBasedTests {
             "-c",
             "-j\(ProcessInfo.processInfo.activeProcessorCount)",
             "-no-color-diagnostics",
+            ], explicitModuleBuild ? ["-clang-scanner-module-cache-path", "\(srcRoot.str)/build/ModuleCache"] : [], [
             "-serialize-diagnostics",
             "-Xcc", "-fmodules-prune-interval=86400", "-Xcc", "-fmodules-prune-after=345600",
             "-Xcc", "-iquote", "-Xcc", "\(srcRoot.str)/build/ProjectName.build/Debug-iphoneos/\(targetName).build/\(targetName)-generated-files.hmap",
@@ -1495,6 +1496,7 @@ fileprivate struct PreviewsBuildOperationTests: CoreBasedTests {
             "-experimental-emit-module-separately",
             "-disable-cmo",
             "-disable-bridging-pch",
+            "-module-cache-path", "\(srcRoot.str)/build/ModuleCache",
             "\(srcRoot.str)/build/ProjectName.build/Debug-iphoneos/\(targetName).build/Objects-normal/\(arch)/main.selection.preview-thunk.swift",
             "-o", "\(srcRoot.str)/build/ProjectName.build/Debug-iphoneos/\(targetName).build/Objects-normal/\(arch)/main.selection.preview-thunk.o",
             "-module-name", "\(targetName)_PreviewReplacement_main_selection",
