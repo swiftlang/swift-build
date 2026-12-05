@@ -660,10 +660,21 @@ extension LibSwiftDriver {
             }
         }
 
-        public func reportSkippedJobs(_ iterator: (LibSwiftDriver.PlannedBuild.PlannedSwiftDriverJob) throws -> Void) throws {
+        /// A job the incremental build skipped, described as far as reporting it as up to date needs.
+        public enum SkippedJob {
+            /// A compile job, reported through the files it would have compiled.
+            case compile(displayInputs: [Path])
+            /// Any other job, planned in full.
+            case other(PlannedSwiftDriverJob)
+        }
+
+        public func reportSkippedJobs(_ iterator: (SkippedJob) throws -> Void) throws {
             try dispatchQueue.blocking_sync {
                 let skippedJobs = self.incrementalCompilationState?.skippedJobs ?? []
-                let wrappedJobs = try Self.wrapJobs(skippedJobs, argsResolver: argsResolver, explicitModulesResolver: explicitModulesResolver)
+                // Planning a compile job in full resolves and hashes its whole command line and looks each of its inputs up in
+                // the producer map, which takes seconds in a module with thousands of files, so only the other jobs get planned.
+                let otherJobs = skippedJobs.filter { $0.kind != .compile }
+                let wrappedJobs = try Self.wrapJobs(otherJobs, argsResolver: argsResolver, explicitModulesResolver: explicitModulesResolver)
                 var jobs: [SwiftDriverJob] = []
                 try Self.addTargetJobs(wrappedJobs, to: &jobs, producing: &producerMap)
                 let plannedJobs: [PlannedSwiftDriverJob] = jobs.enumerated().map { index, jobToAdd in
@@ -672,9 +683,14 @@ extension LibSwiftDriver {
                 }
                 plannedTargetJobs.append(contentsOf: plannedJobs)
 
-                assert(skippedJobs.count == plannedJobs.count, "Unable to plan all skipped driver jobs.")
-                for (driverJob, plannedJob) in zip(skippedJobs, plannedJobs) {
-                    try iterator(plannedJob)
+                assert(otherJobs.count == plannedJobs.count, "Unable to plan all skipped driver jobs.")
+                var plannedOtherJobs = plannedJobs.makeIterator()
+                for driverJob in skippedJobs {
+                    if driverJob.kind == .compile {
+                        try iterator(.compile(displayInputs: driverJob.displayInputs.map { try Path(argsResolver.resolve(.path($0.file))) }))
+                    } else if let plannedJob = plannedOtherJobs.next() {
+                        try iterator(.other(plannedJob))
+                    }
                     self.jobExecutionDelegate?.jobSkipped(job: driverJob)
                 }
             }
