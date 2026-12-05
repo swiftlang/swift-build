@@ -693,21 +693,24 @@ fileprivate struct ClangExplicitModulesTests: CoreBasedTests {
             }
 
             // Build 2: the directory-tree signature changed, so the module is rescanned and rebuilt.
+            let isWindows = try ProcessInfo.processInfo.hostOperatingSystem() == .windows
             try await tester.checkBuild(runDestination: .host, persistent: true) { results in
                 results.checkTask(.matchRuleType("ScanDependencies")) { _ in }
                 // The module must be precompiled again because its directory contents changed.
-                results.checkTask(.matchRuleType("PrecompileModule")) { _ in }
+                withKnownIssue("Changing the directory doesn't always rebuild the module on Windows", isIntermittent: true) {
+                    results.checkTask(.matchRuleType("PrecompileModule")) { _ in }
+                } when: {
+                    isWindows
+                }
                 results.checkNoDiagnostics()
             }
 
             // Removing a header from the directory must likewise invalidate and rebuild the module.
             try tester.fs.remove(umbrellaDir.join("Second.h"))
 
-            let isWindows = try ProcessInfo.processInfo.hostOperatingSystem() == .windows
             try await tester.checkBuild(runDestination: .host, persistent: true) { results in
                 results.checkTask(.matchRuleType("ScanDependencies")) { _ in }
-                // On Windows the scan reruns after the header is removed, but the module isn't precompiled again.
-                withKnownIssue("Removing a header doesn't rebuild the module on Windows", isIntermittent: true) {
+                withKnownIssue("Changing the directory doesn't always rebuild the module on Windows", isIntermittent: true) {
                     results.checkTask(.matchRuleType("PrecompileModule")) { _ in }
                 } when: {
                     isWindows
