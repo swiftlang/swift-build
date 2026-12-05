@@ -2066,6 +2066,13 @@ private class SettingsBuilder: ProjectMatchLookup, TripleLookup {
         return BoundProperties(sdk: sdk, sdkVariant: sdkVariant, platform: platform, toolchains: toolchains, sparseSDKs: sparseSDKs, preOverrides: preOverrides, settings: settings)
     }
 
+    private lazy var hostPlatformName: String? = try? workspaceContext.core.hostOperatingSystem.xcodePlatformName
+
+    private lazy var activeRunDestinationSDKPlatformName: String? = {
+        guard let destination = parameters.activeRunDestination else { return nil }
+        return (try? sdkRegistry.lookup(nameOrPath: destination.sdk, basePath: Path.root, activeRunDestination: destination))?.platformName
+    }()
+
     /// Create a `MacroEvaluationScope` for evaluating with the current table contents.
     ///
     /// This method is widely used within the `SettingsBuilder` to evaluate build settings as the `Settings` object is being built up.
@@ -2092,17 +2099,15 @@ private class SettingsBuilder: ProjectMatchLookup, TripleLookup {
             }
 
             if let sdkPlatform = sdk.platformName,
-               let hostPlatform = try? workspaceContext.core.hostOperatingSystem.xcodePlatformName,
+               let hostPlatform = hostPlatformName,
                sdkPlatform == hostPlatform {
                 conditionParameterValues[BuiltinMacros.hostPlatformCondition] = ["YES"]
             } else {
                 conditionParameterValues[BuiltinMacros.hostPlatformCondition] = ["NO"]
             }
 
-            if let destination = parameters.activeRunDestination,
-               let destinationSDK = try? sdkRegistry.lookup(nameOrPath: destination.sdk, basePath: Path.root, activeRunDestination: destination),
-               let sdkPlatform = sdk.platformName,
-               let destinationPlatform = destinationSDK.platformName,
+            if let sdkPlatform = sdk.platformName,
+               let destinationPlatform = activeRunDestinationSDKPlatformName,
                sdkPlatform == destinationPlatform {
                 conditionParameterValues[BuiltinMacros.destinationPlatformCondition] = ["YES"]
             } else {
