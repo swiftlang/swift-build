@@ -103,6 +103,14 @@ final class WorkspaceSettingsCache: Sendable {
     /// We use a `Lazy` as the value type to allow concurrent settings construction while still ensuring we only ever construct the settings for a particular configuration once, e.g. concurrent access to already constructed settings as well as concurrent setting construction.
     private let settingsCache = ScopedKeepAliveCache(HeavyCache<SettingsCacheKey, Lazy<Settings>>(timeToLive: Tuning.workspaceSettingsCacheTTL))
 
+    func getCachedSettingsBoundProperties(_ parameters: BuildParameters, settingsContext: SettingsContext, buildRequestContext: BuildRequestContext, filesSignature: ([Path]) -> FilesSignature) -> SettingsBoundPropertiesResult {
+        boundPropertiesCache.getOrInsert(SettingsBoundPropertiesCacheKey(parameters, settingsContext), isValid: { result in filesSignature(result.inputPaths) == result.inputPathsSignature }) {
+            .compute(workspaceContext: workspaceContext, buildRequestContext: buildRequestContext, parameters: parameters, settingsContext: settingsContext)
+        }
+    }
+
+    private let boundPropertiesCache = HeavyCache<SettingsBoundPropertiesCacheKey, Lazy<SettingsBoundPropertiesResult>>(timeToLive: Tuning.workspaceSettingsCacheTTL)
+
     func keepAlive<R>(_ f: () throws -> R) rethrows -> R {
         try settingsCache.keepAlive(f)
     }
