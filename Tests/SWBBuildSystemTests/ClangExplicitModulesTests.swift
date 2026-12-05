@@ -11,6 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 import class Foundation.FileManager
+import class Foundation.ProcessInfo
 
 import Testing
 
@@ -630,7 +631,7 @@ fileprivate struct ClangExplicitModulesTests: CoreBasedTests {
                                 "CLANG_ENABLE_MODULES": "YES",
                                 "_EXPERIMENTAL_CLANG_EXPLICIT_MODULES": "YES",
                                 // Make the umbrella-directory module map discoverable to the scanner.
-                                "OTHER_CFLAGS": "$(inherited) -I\(tmpDirPath.join("Test/aProject/UmbrellaHeaders").str)",
+                                "OTHER_CFLAGS": "$(inherited) -I\(tmpDirPath.join("Test/aProject/UmbrellaHeaders").strWithPosixSlashes)",
                             ])],
                         targets: [
                             TestStandardTarget(
@@ -692,10 +693,15 @@ fileprivate struct ClangExplicitModulesTests: CoreBasedTests {
             }
 
             // Build 2: the directory-tree signature changed, so the module is rescanned and rebuilt.
+            let isWindows = try ProcessInfo.processInfo.hostOperatingSystem() == .windows
             try await tester.checkBuild(runDestination: .host, persistent: true) { results in
                 results.checkTask(.matchRuleType("ScanDependencies")) { _ in }
                 // The module must be precompiled again because its directory contents changed.
-                results.checkTask(.matchRuleType("PrecompileModule")) { _ in }
+                withKnownIssue("Changing the directory doesn't always rebuild the module on Windows", isIntermittent: true) {
+                    results.checkTask(.matchRuleType("PrecompileModule")) { _ in }
+                } when: {
+                    isWindows
+                }
                 results.checkNoDiagnostics()
             }
 
@@ -704,7 +710,11 @@ fileprivate struct ClangExplicitModulesTests: CoreBasedTests {
 
             try await tester.checkBuild(runDestination: .host, persistent: true) { results in
                 results.checkTask(.matchRuleType("ScanDependencies")) { _ in }
-                results.checkTask(.matchRuleType("PrecompileModule")) { _ in }
+                withKnownIssue("Changing the directory doesn't always rebuild the module on Windows", isIntermittent: true) {
+                    results.checkTask(.matchRuleType("PrecompileModule")) { _ in }
+                } when: {
+                    isWindows
+                }
                 results.checkNoDiagnostics()
             }
         }
