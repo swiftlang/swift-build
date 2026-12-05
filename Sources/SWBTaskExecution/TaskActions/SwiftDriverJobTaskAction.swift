@@ -205,7 +205,8 @@ public final class SwiftDriverJobTaskAction: TaskAction, BuildValueValidatingTas
                                             plannedJob: LibSwiftDriver.PlannedBuild.PlannedSwiftDriverJob,
                                             identifier: String?,
                                             compilerLocation: LibSwiftDriver.CompilerLocation,
-                                            casOptions: CASOptions?) -> DynamicTaskKey {
+                                            casOptions: CASOptions?,
+                                            diagnosticAttachmentInfo: LibclangDiagnosticAttachmentInfo?) -> DynamicTaskKey {
         let key: DynamicTaskKey
         if plannedJob.driverJob.categorizer.isExplicitDependencyBuild {
             key = .swiftDriverExplicitDependencyJob(SwiftDriverExplicitDependencyJobTaskKey(
@@ -229,7 +230,8 @@ public final class SwiftDriverJobTaskAction: TaskAction, BuildValueValidatingTas
                 driverJobSignature: plannedJob.signature,
                 isUsingWholeModuleOptimization: isUsingWholeModuleOptimization,
                 compilerLocation: compilerLocation,
-                casOptions: casOptions))
+                casOptions: casOptions,
+                diagnosticAttachmentInfo: diagnosticAttachmentInfo))
         }
         return key
     }
@@ -267,7 +269,8 @@ public final class SwiftDriverJobTaskAction: TaskAction, BuildValueValidatingTas
                                                         plannedJob: dependency,
                                                         identifier: jobID,
                                                         compilerLocation: payload.compilerLocation,
-                                                        casOptions: payload.casOptions)
+                                                        casOptions: payload.casOptions,
+                                                        diagnosticAttachmentInfo: payload.diagnosticAttachmentInfo)
                 let taskID = jobTaskIDBase + UInt(index)
                 state.openDependencies.insert(taskID)
                 dynamicExecutionDelegate.requestDynamicTask(

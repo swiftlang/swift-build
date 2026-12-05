@@ -23,8 +23,9 @@ public struct SwiftDriverJobTaskKey: Serializable, CustomDebugStringConvertible 
     let isUsingWholeModuleOptimization: Bool
     let driverJobKey: LibSwiftDriver.JobKey
     let casOptions: CASOptions?
+    let diagnosticAttachmentInfo: LibclangDiagnosticAttachmentInfo?
 
-    init(identifier: String, variant: String, slice: String, driverJobKey: LibSwiftDriver.JobKey, driverJobSignature: ByteString, isUsingWholeModuleOptimization: Bool, compilerLocation: LibSwiftDriver.CompilerLocation, casOptions: CASOptions?) {
+    init(identifier: String, variant: String, slice: String, driverJobKey: LibSwiftDriver.JobKey, driverJobSignature: ByteString, isUsingWholeModuleOptimization: Bool, compilerLocation: LibSwiftDriver.CompilerLocation, casOptions: CASOptions?, diagnosticAttachmentInfo: LibclangDiagnosticAttachmentInfo?) {
         self.identifier = identifier
         self.variant = variant
         self.slice = slice
@@ -33,10 +34,11 @@ public struct SwiftDriverJobTaskKey: Serializable, CustomDebugStringConvertible 
         self.isUsingWholeModuleOptimization = isUsingWholeModuleOptimization
         self.compilerLocation = compilerLocation
         self.casOptions = casOptions
+        self.diagnosticAttachmentInfo = diagnosticAttachmentInfo
     }
 
     public func serialize<T>(to serializer: T) where T : Serializer {
-        serializer.serializeAggregate(8) {
+        serializer.serializeAggregate(9) {
             serializer.serialize(identifier)
             serializer.serialize(variant)
             serializer.serialize(slice)
@@ -45,11 +47,12 @@ public struct SwiftDriverJobTaskKey: Serializable, CustomDebugStringConvertible 
             serializer.serialize(isUsingWholeModuleOptimization)
             serializer.serialize(compilerLocation)
             serializer.serialize(casOptions)
+            serializer.serialize(diagnosticAttachmentInfo)
         }
     }
 
     public init(from deserializer: any Deserializer) throws {
-        try deserializer.beginAggregate(8)
+        try deserializer.beginAggregate(9)
         identifier = try deserializer.deserialize()
         variant = try deserializer.deserialize()
         slice = try deserializer.deserialize()
@@ -58,6 +61,7 @@ public struct SwiftDriverJobTaskKey: Serializable, CustomDebugStringConvertible 
         isUsingWholeModuleOptimization = try deserializer.deserialize()
         compilerLocation = try deserializer.deserialize()
         casOptions = try deserializer.deserialize()
+        diagnosticAttachmentInfo = try deserializer.deserialize()
     }
 
     public var debugDescription: String {
@@ -109,28 +113,32 @@ struct SwiftDriverJobDynamicTaskPayload: TaskPayload {
     let compilerLocation: LibSwiftDriver.CompilerLocation
     let isUsingWholeModuleOptimization: Bool
     let casOptions: CASOptions?
+    let diagnosticAttachmentInfo: LibclangDiagnosticAttachmentInfo?
 
-    init(serializedDiagnosticInfo: [SerializedDiagnosticInfo], isUsingWholeModuleOptimization: Bool, compilerLocation: LibSwiftDriver.CompilerLocation, casOptions: CASOptions?) {
+    init(serializedDiagnosticInfo: [SerializedDiagnosticInfo], isUsingWholeModuleOptimization: Bool, compilerLocation: LibSwiftDriver.CompilerLocation, casOptions: CASOptions?, diagnosticAttachmentInfo: LibclangDiagnosticAttachmentInfo?) {
         self.serializedDiagnosticInfo = serializedDiagnosticInfo
         self.isUsingWholeModuleOptimization = isUsingWholeModuleOptimization
         self.compilerLocation = compilerLocation
         self.casOptions = casOptions
+        self.diagnosticAttachmentInfo = diagnosticAttachmentInfo
     }
 
     init(from deserializer: any Deserializer) throws {
-        try deserializer.beginAggregate(4)
+        try deserializer.beginAggregate(5)
         self.serializedDiagnosticInfo = try deserializer.deserialize()
         self.isUsingWholeModuleOptimization = try deserializer.deserialize()
         self.compilerLocation = try deserializer.deserialize()
         self.casOptions = try deserializer.deserialize()
+        self.diagnosticAttachmentInfo = try deserializer.deserialize()
     }
 
     func serialize<T>(to serializer: T) where T : Serializer {
-        serializer.serializeAggregate(4) {
+        serializer.serializeAggregate(5) {
             serializer.serialize(serializedDiagnosticInfo)
             serializer.serialize(isUsingWholeModuleOptimization)
             serializer.serialize(compilerLocation)
             serializer.serialize(casOptions)
+            serializer.serialize(diagnosticAttachmentInfo)
         }
     }
 }
@@ -149,6 +157,7 @@ final class SwiftDriverJobDynamicTaskSpec: DynamicTaskSpec {
         let isUsingWholeModuleOptimization: Bool
         let compilerLocation: LibSwiftDriver.CompilerLocation
         let casOpts: CASOptions?
+        let diagnosticAttachmentInfo: LibclangDiagnosticAttachmentInfo?
         let taskOutputPaths: [Path]
         switch dynamicTask.taskKey {
         case .swiftDriverJob(let key):
@@ -186,6 +195,7 @@ final class SwiftDriverJobDynamicTaskSpec: DynamicTaskSpec {
             isUsingWholeModuleOptimization = key.isUsingWholeModuleOptimization
             compilerLocation = key.compilerLocation
             casOpts = key.casOptions
+            diagnosticAttachmentInfo = key.diagnosticAttachmentInfo
             // Not tracking outputs for regular driver jobs yet due to
             // ObjC header duplicate producer issue (rdar://88393903).
             taskOutputPaths = []
@@ -203,6 +213,7 @@ final class SwiftDriverJobDynamicTaskSpec: DynamicTaskSpec {
             isUsingWholeModuleOptimization = false
             compilerLocation = key.compilerLocation
             casOpts = key.casOptions
+            diagnosticAttachmentInfo = nil
             taskOutputPaths = job.outputs
         default:
             fatalError("Unexpected dynamic task: \(dynamicTask)")
@@ -214,7 +225,8 @@ final class SwiftDriverJobDynamicTaskSpec: DynamicTaskSpec {
                             serializedDiagnosticInfo: serializedDiagnosticInfo,
                             isUsingWholeModuleOptimization: isUsingWholeModuleOptimization,
                             compilerLocation: compilerLocation,
-                            casOptions: casOpts
+                            casOptions: casOpts,
+                            diagnosticAttachmentInfo: diagnosticAttachmentInfo
                         ),
                     forTarget: forTarget,
                     ruleInfo: ruleInfo,
@@ -262,5 +274,87 @@ final class SwiftDriverJobDynamicTaskSpec: DynamicTaskSpec {
             default:
                 fatalError("Unexpected dynamic task key: \(dynamicTaskKey)")
         }
+    }
+}
+
+final class SwiftCompilerOutputParser: TaskOutputParser {
+    let workspaceContext: WorkspaceContext
+    let buildRequestContext: BuildRequestContext
+    let delegate: any TaskOutputParserDelegate
+    private let task: any ExecutableTask
+
+    init(for task: any ExecutableTask, workspaceContext: WorkspaceContext, buildRequestContext: BuildRequestContext, delegate: any TaskOutputParserDelegate, progressReporter: (any SubtaskProgressReporter)?) {
+        self.workspaceContext = workspaceContext
+        self.buildRequestContext = buildRequestContext
+        self.delegate = delegate
+        self.task = task
+    }
+
+    func write(bytes: ByteString) {
+        delegate.emitOutput(bytes)
+    }
+
+    func close(result: TaskResult?) {
+        let attachmentInfo = (task.payload as? SwiftDriverJobDynamicTaskPayload)?.diagnosticAttachmentInfo
+
+        for entry in task.type.serializedDiagnosticsInfo(task, workspaceContext.fs) {
+            // Use a subtask even if there's not source file, otherwise the diagnostic will get the signature
+            // of the compiler task which can be very large, causing slowdown when needing to serialize and send
+            // a lot of diagnostics for a compilation.
+            let sourceFilePath = entry.sourceFilePath
+            // FIXME: find a better way to get at these
+            let variant = task.ruleInfo[1]
+            let slice = task.ruleInfo[2]
+            let (ruleInfo, signature) = SwiftCompilerSpec.computeRuleInfoAndSignatureForPerFileVirtualBatchSubtask(variant: variant, slice: slice, path: sourceFilePath, extraName: entry.sourceFilePath == nil ? task.ruleInfo[0] : nil)
+            let subtaskDelegate = delegate.startSubtask(
+                buildOperationIdentifier: self.delegate.buildOperationIdentifier,
+                taskName: "Swift Compiler",
+                signature: signature,
+                ruleInfo: ruleInfo.joined(separator: " "),
+                executionDescription: "Compile\(sourceFilePath.map{" \($0.basename)"} ?? "")",
+                commandLine: sourceFilePath.map{["builtin-SwiftPerFileCompile", ByteString(encodingAsUTF8: $0.basename)]} ?? [],
+                additionalOutput: [],
+                interestingPath: sourceFilePath,
+                workingDirectory: task.workingDirectory,
+                serializedDiagnosticsPaths: [entry.serializedDiagnosticsPath]
+            )
+            let diagnostics: [Diagnostic]
+            if result.shouldSkipParsingDiagnostics {
+                diagnostics = []
+            } else {
+                diagnostics = subtaskDelegate.processSerializedDiagnostics(at: entry.serializedDiagnosticsPath, workingDirectory: task.workingDirectory, workspaceContext: workspaceContext, attachmentInfo: attachmentInfo)
+            }
+            let exitStatus: Processes.ExitStatus
+            switch result {
+            case .exit(let status, _)?:
+                switch status {
+                case .exit(let exitCode):
+                    if exitCode == 0 {
+                        // The batch compile succeeded, mark the individual files as succeeded.
+                        exitStatus = status
+                    } else {
+                        // The batch compile failed. Mark files which reported errors as failed, and files which did not as cancelled.
+                        if diagnostics.contains(where: { $0.behavior == .error }) {
+                            exitStatus = status
+                        } else {
+                            exitStatus = .buildSystemCanceledTask
+                        }
+                    }
+                case .uncaughtSignal(_):
+                    // If the batch compile failed due to a signal, there is likely not enough information to attribute the failure
+                    // to a particular file.
+                    exitStatus = status
+                }
+            case .failedSetup?:
+                exitStatus = .buildSystemCanceledTask
+            case .skipped?:
+                exitStatus = .exit(0)
+            case nil:
+                exitStatus = .buildSystemCanceledTask
+            }
+            subtaskDelegate.taskCompleted(exitStatus: exitStatus)
+            subtaskDelegate.close()
+        }
+        delegate.close()
     }
 }

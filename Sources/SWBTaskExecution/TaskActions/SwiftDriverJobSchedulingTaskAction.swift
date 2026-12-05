@@ -349,7 +349,7 @@ open class SwiftDriverJobSchedulingTaskAction: TaskAction {
                 outputDelegate.previouslyBatchedSubtaskUpToDate(signature: SwiftCompilerSpec.computeRuleInfoAndSignatureForPerFileVirtualBatchSubtask(variant: driverPayload.variant, slice: driverPayload.slice, path: singleInput).1, target: target)
             } else {
                 // Other jobs are reported as skipped/up-to-date in the usual way.
-                let taskKey = SwiftDriverJobTaskKey(identifier: driverPayload.uniqueID, variant: driverPayload.variant, slice: driverPayload.slice, driverJobKey: job.key, driverJobSignature: job.signature, isUsingWholeModuleOptimization: driverPayload.isUsingWholeModuleOptimization, compilerLocation: driverPayload.compilerLocation, casOptions: driverPayload.casOptions)
+                let taskKey = SwiftDriverJobTaskKey(identifier: driverPayload.uniqueID, variant: driverPayload.variant, slice: driverPayload.slice, driverJobKey: job.key, driverJobSignature: job.signature, isUsingWholeModuleOptimization: driverPayload.isUsingWholeModuleOptimization, compilerLocation: driverPayload.compilerLocation, casOptions: driverPayload.casOptions, diagnosticAttachmentInfo: driverPayload.diagnosticAttachmentInfo)
                 let dynamicTask = DynamicTask(toolIdentifier: SwiftDriverJobTaskAction.toolIdentifier, taskKey: .swiftDriverJob(taskKey), workingDirectory: task.workingDirectory, environment: task.environment, target: task.forTarget, showEnvironment: task.showEnvironment)
                 let subtask = try spec.buildExecutableTask(dynamicTask: dynamicTask, context: dynamicExecutionDelegate.operationContext)
                 outputDelegate.subtaskUpToDate(subtask)
@@ -376,7 +376,8 @@ open class SwiftDriverJobSchedulingTaskAction: TaskAction {
                 driverJobSignature: plannedJob.signature,
                 isUsingWholeModuleOptimization: driverPayload.isUsingWholeModuleOptimization,
                 compilerLocation: driverPayload.compilerLocation,
-                casOptions: driverPayload.casOptions))
+                casOptions: driverPayload.casOptions,
+                diagnosticAttachmentInfo: driverPayload.diagnosticAttachmentInfo))
         }
         return key
     }
