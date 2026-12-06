@@ -358,7 +358,7 @@ extension SWBCore.Workspace {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: targets, continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: useImplicitDependencies, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         // Get the dependency closure for the build request and examine it.
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
@@ -750,7 +750,7 @@ extension SWBCore.Workspace {
             let buildRequest = BuildRequest(parameters: BuildParameters(configuration: "Debug"), buildTargets: buildTargets, continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: useImplicitDependencies, useDryRun: false)
             let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
             // Get the dependency closure for the build request and examine it.
             let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
@@ -875,7 +875,7 @@ extension SWBCore.Workspace {
             let buildRequest = BuildRequest(parameters: BuildParameters(configuration: "Debug"), buildTargets: [macTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
             let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
             // Get the dependency closure for the build request and examine it.
             let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
@@ -894,7 +894,7 @@ extension SWBCore.Workspace {
             let buildRequest = BuildRequest(parameters: BuildParameters(configuration: "Debug"), buildTargets: [macCatalystTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
             let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
             // Get the dependency closure for the build request and examine it.
             let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)

@@ -24,7 +24,7 @@ enum PreviewInfoErrors: Error {
     case unableToFindTarget(targetID: String)
 }
 
-protocol PreviewInfoDelegate: BuildDescriptionConstructionDelegate, PlanningOperationDelegate, TargetDependencyResolverDelegate {
+protocol PreviewInfoDelegate: BuildDescriptionConstructionDelegate, PlanningOperationDelegate {
     var clientDelegate: any ClientDelegate { get }
 }
 
@@ -106,9 +106,9 @@ extension BuildDescriptionManager {
         let buildGraph = await TargetBuildGraph(
             workspaceContext: workspaceContext,
             buildRequest: buildRequest,
-            buildRequestContext: buildRequestContext,
-            delegate: delegate
+            buildRequestContext: buildRequestContext
         )
+        buildGraph.emitDiagnostics(to: delegate)
         if delegate.hadErrors {
             throw PreviewInfoErrors.failedToGetTargetBuildGraph(targetIDs: targetIDs)
         }

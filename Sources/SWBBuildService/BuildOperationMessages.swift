@@ -44,7 +44,7 @@ public protocol ActiveBuildOperation {
 /// An active build operation.
 final class ActiveBuild: ActiveBuildOperation {
     /// The delegate used for an ongoing planning operation.
-    private final class PreparationProgressDelegate: PlanningOperationDelegate, BuildDescriptionConstructionDelegate, TargetDependencyResolverDelegate {
+    private final class PreparationProgressDelegate: PlanningOperationDelegate, BuildDescriptionConstructionDelegate {
         var diagnosticContext: DiagnosticContextData {
             return DiagnosticContextData(target: nil)
         }
@@ -542,7 +542,7 @@ final class ActiveBuild: ActiveBuildOperation {
     private func cleanBuildFolder(_ style: BuildLocationStyle) async {
         let cleanOperation = await workQueue.sync {
             assert(self.state == .initial || self.state == .starting)
-            let cleanOperation = self.request.buildService.buildManager.enqueueClean(request: self.buildRequest, buildRequestContext: self.buildRequestContext, workspaceContext: self.workspaceContext, style: style, operationDelegate: OperationDelegate(activeBuild: self), dependencyResolverDelegate: self.preparationProgressDelegate)
+            let cleanOperation = self.request.buildService.buildManager.enqueueClean(request: self.buildRequest, buildRequestContext: self.buildRequestContext, workspaceContext: self.workspaceContext, style: style, operationDelegate: OperationDelegate(activeBuild: self), diagnosticsDelegate: self.preparationProgressDelegate)
             self.buildOperation = cleanOperation
             self.state = .created
             return cleanOperation
@@ -554,7 +554,7 @@ final class ActiveBuild: ActiveBuildOperation {
     private func cleanBuildFolderAndCaches(_ style: BuildLocationStyle) async {
         let cleanOperation = await workQueue.sync {
             assert(self.state == .initial || self.state == .starting)
-            let cleanOperation = self.request.buildService.buildManager.enqueueCleanAndClearCaches(request: self.buildRequest, buildRequestContext: self.buildRequestContext, workspaceContext: self.workspaceContext, style: style, operationDelegate: OperationDelegate(activeBuild: self), dependencyResolverDelegate: self.preparationProgressDelegate)
+            let cleanOperation = self.request.buildService.buildManager.enqueueCleanAndClearCaches(request: self.buildRequest, buildRequestContext: self.buildRequestContext, workspaceContext: self.workspaceContext, style: style, operationDelegate: OperationDelegate(activeBuild: self), diagnosticsDelegate: self.preparationProgressDelegate)
             self.buildOperation = cleanOperation
             self.state = .created
             return cleanOperation
@@ -566,7 +566,7 @@ final class ActiveBuild: ActiveBuildOperation {
     private func cleanCaches(_ style: BuildLocationStyle) async {
         let cleanOperation = await workQueue.sync {
             assert(self.state == .initial || self.state == .starting)
-            let cleanOperation = self.request.buildService.buildManager.enqueueClearCaches(request: self.buildRequest, buildRequestContext: self.buildRequestContext, workspaceContext: self.workspaceContext, style: style, operationDelegate: OperationDelegate(activeBuild: self), dependencyResolverDelegate: self.preparationProgressDelegate)
+            let cleanOperation = self.request.buildService.buildManager.enqueueClearCaches(request: self.buildRequest, buildRequestContext: self.buildRequestContext, workspaceContext: self.workspaceContext, style: style, operationDelegate: OperationDelegate(activeBuild: self), diagnosticsDelegate: self.preparationProgressDelegate)
             self.buildOperation = cleanOperation
             self.state = .created
             return cleanOperation
