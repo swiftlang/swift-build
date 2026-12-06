@@ -22,6 +22,7 @@ import struct SWBProtocol.TargetDependencyRelationship
 import SWBTestSupport
 
 @_spi(Testing) import SWBTaskExecution
+import let SWBLLBuild.llbuildSupportsScanningInputsInParallel
 
 @Suite
 fileprivate struct BuildDescriptionTests: CoreBasedTests {
@@ -57,6 +58,52 @@ fileprivate struct BuildDescriptionTests: CoreBasedTests {
         let results = try #require(builderConstruct)
 
         #expect(results.errors == ["unexpected task with no outputs: 'Foo'"])
+    }
+
+    /// The commands of the manifest for two static libraries, one depending on the other.
+    private func commandsOfTwoTargetManifest() async throws -> [String: [String: Any]] {
+        let testWorkspace = TestWorkspace(
+            "Test",
+            sourceRoot: Path.root.join("tmp"),
+            projects: [
+                TestProject(
+                    "aProject",
+                    groupTree: TestGroup("Sources", children: [TestFile("a.c"), TestFile("b.c")]),
+                    targets: [
+                        TestStandardTarget("A", type: .staticLibrary, buildPhases: [TestSourcesBuildPhase(["a.c"])]),
+                        TestStandardTarget("B", type: .staticLibrary, buildPhases: [TestSourcesBuildPhase(["b.c"])], dependencies: [TestTargetDependency("A")]),
+                    ])
+            ])
+        let fs = PseudoFS()
+        let (description, _) = try await buildDescription(for: try testWorkspace.load(getCore()), activeRunDestination: .host, fs: fs)
+        let manifest = try JSONSerialization.jsonObject(with: Data(fs.read(description.manifestPath).bytes)) as? [String: Any]
+        return try #require(manifest?["commands"] as? [String: [String: Any]])
+    }
+
+    /// The gates that start each target's work have their inputs scanned in parallel when llbuild supports it, and no other command does.
+    @Test(.requireSDKs(.host))
+    func startGatesScanInputsInParallel() async throws {
+        let commands = try await commandsOfTwoTargetManifest()
+        let startGateSuffixes = ["-entry>", "-begin-compiling>", "-begin-linking>", "-begin-scanning>", "-immediate>"]
+        let startGates = commands.filter { _, command in
+            guard let outputs = command["outputs"] as? [String], outputs.count == 1 else {
+                return false
+            }
+            return startGateSuffixes.contains { outputs[0].hasSuffix($0) }
+        }
+        let targetCount = 2
+        #expect(startGates.count == targetCount * startGateSuffixes.count)
+
+        let scanningInParallel = commands.filter { _, command in command["scan-inputs-in-parallel"] as? Bool == true }
+        #expect(Set(scanningInParallel.keys) == (llbuildSupportsScanningInputsInParallel ? Set(startGates.keys) : []))
+    }
+
+    /// With the feature flag off, no command has its inputs scanned in parallel.
+    @Test(.requireSDKs(.host), .userDefaults(["EnableScanningStartGateInputsInParallel": "0"]))
+    func startGatesScanInputsOneAtATimeWhenFlagIsDisabled() async throws {
+        let commands = try await commandsOfTwoTargetManifest()
+        #expect(!commands.isEmpty)
+        #expect(!commands.values.contains { $0["scan-inputs-in-parallel"] != nil })
     }
 
     /// Check that build descriptions have a deterministic serialized representation.

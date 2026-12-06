@@ -168,4 +168,72 @@ fileprivate struct RebuildTests: CoreBasedTests {
         }
     }
 
+    /// When a change rebuilds every target a target depends on, those targets rebuild in parallel in the incremental build, as they do in a clean build.
+    ///
+    /// "LibA" and "LibB" each mark that their script started and then wait for the other's, so the build only succeeds if both run at once. The build checks its root nodes in name order and so reaches App's start gates first, which wait for both libraries.
+    @Test(.requireSDKs(.host), .skipHostOS(.windows), .requireLLBuild(apiVersion: 23))
+    func upstreamTargetsRebuildInParallel() async throws {
+        try await withTemporaryDirectory { tmpDirPath async throws -> Void in
+            let markers = tmpDirPath.join("markers")
+            let waitAttempts = 300
+            let pollInterval = 0.1
+            func waitingScript(_ name: String, waitingFor other: String) -> String {
+                """
+                touch "\(markers.str)/\(name)"
+                for attempt in $(seq \(waitAttempts)); do
+                  if [ -f "\(markers.str)/\(other)" ]; then
+                    mkdir -p "$(dirname "$SCRIPT_OUTPUT_FILE_0")"
+                    touch "$SCRIPT_OUTPUT_FILE_0"
+                    exit 0
+                  fi
+                  sleep \(pollInterval)
+                done
+                echo "error: \(other) did not start while \(name) was running"
+                exit 1
+                """
+            }
+            func waitingTarget(_ name: String, waitingFor other: String) -> TestAggregateTarget {
+                TestAggregateTarget(name, buildPhases: [
+                    TestShellScriptBuildPhase(name: name, originalObjectID: name, contents: waitingScript(name, waitingFor: other), inputs: ["$(SRCROOT)/Sources/shared.txt"], outputs: ["$(BUILT_PRODUCTS_DIR)/\(name).txt"]),
+                ])
+            }
+            let testWorkspace = TestWorkspace(
+                "Test",
+                sourceRoot: tmpDirPath.join("Test"),
+                projects: [
+                    TestProject(
+                        "aProject",
+                        groupTree: TestGroup("Sources", path: "Sources", children: [TestFile("shared.txt")]),
+                        buildConfigurations: [
+                            TestBuildConfiguration("Debug", buildSettings: ["ENABLE_USER_SCRIPT_SANDBOXING": "NO"])
+                        ],
+                        targets: [
+                            TestAggregateTarget("App", dependencies: ["LibA", "LibB"]),
+                            waitingTarget("LibA", waitingFor: "LibB"),
+                            waitingTarget("LibB", waitingFor: "LibA"),
+                        ])
+                ])
+            let tester = try await BuildOperationTester(getCore(), testWorkspace, simulated: false, fileSystem: localFS)
+            let parameters = BuildParameters(configuration: "Debug")
+            let app = try #require(tester.workspace.projects[0].targets.first { $0.name == "App" })
+            // Enough lanes for both scripts at once, whatever the host's core count.
+            let laneWidth: UInt32 = 4
+            let buildRequest = BuildRequest(parameters: parameters, buildTargets: [BuildRequest.BuildTargetInfo(parameters: parameters, target: app)], continueBuildingAfterErrors: false, useParallelTargets: true, useImplicitDependencies: false, useDryRun: false, schedulerLaneWidthOverride: laneWidth)
+            let shared = testWorkspace.sourceRoot.join("aProject/Sources/shared.txt")
+
+            for contents in ["1", "2"] {
+                try localFS.removeDirectory(markers)
+                try localFS.createDirectory(markers, recursive: true)
+                try await tester.fs.writeFileContents(shared, waitForNewTimestamp: true) { $0 <<< contents }
+                try await tester.checkBuild(runDestination: .host, buildRequest: buildRequest, persistent: true) { results in
+                    results.checkTasks(.matchRuleType("PhaseScriptExecution")) { tasks in
+                        #expect(tasks.count == 2)
+                    }
+                    results.checkNoDiagnostics()
+                }
+            }
+
+            try await tester.checkNullBuild(runDestination: .host, buildRequest: buildRequest, persistent: true)
+        }
+    }
 }
