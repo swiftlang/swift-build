@@ -173,7 +173,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget1, appTarget2], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: false, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         // Get the dependency closure for the build request and examine it.
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
@@ -212,7 +212,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParametersiOS, buildTargets: [appTarget1, appTarget2], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: false, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         // Get the dependency closure for the build request and examine it.
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
@@ -291,10 +291,11 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: false, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         // Construct the concrete graph directly so we can query the producing-target mapping.
-        let buildGraph = await TargetBuildGraph(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate)
+        let buildGraph = await TargetBuildGraph(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext)
+        buildGraph.emitDiagnostics(to: delegate)
 
         // The framework should still be resolved as the producing target for the linked build file, despite its non-constant product basename.
         let appConfiguredTarget = try buildGraph.target(for: appTarget)
@@ -330,7 +331,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: false, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         // Get the dependency closure for the build request and examine it.
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
@@ -372,7 +373,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: false, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
 
@@ -415,7 +416,7 @@ fileprivate enum TargetPlatformSpecializationMode {
             let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: false, useDryRun: false)
             let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
             // Get the dependency closure for the build request and examine it.
             let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
@@ -430,7 +431,7 @@ fileprivate enum TargetPlatformSpecializationMode {
             let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: false, useDryRun: false)
             let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
             // Get the dependency closure for the build request and examine it.
             let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
@@ -496,7 +497,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [allTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: false, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         // Get the dependency closure for the build request and examine it.
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
@@ -664,7 +665,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
         for type in TargetGraphFactory.GraphType.allCases {
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
             // Get the dependency closure for the build request and examine it.
             let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: type)
@@ -736,7 +737,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
         for type in TargetGraphFactory.GraphType.allCases {
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
             // Get the dependency closure for the build request and examine it.
             let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: type)
@@ -943,7 +944,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: allTargets, continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: false, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
         let targetList = Array(buildGraph.allTargets.reversed())
@@ -1024,7 +1025,7 @@ fileprivate enum TargetPlatformSpecializationMode {
 
         for type in TargetGraphFactory.GraphType.allCases {
             // Get the dependency closure for the build request and examine it.
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
             _ = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: type)
             delegate.checkNoDiagnostics()
         }
@@ -1076,7 +1077,7 @@ fileprivate enum TargetPlatformSpecializationMode {
 
         for type in TargetGraphFactory.GraphType.allCases {
             // Get the dependency closure for the build request and examine it.
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
             _ = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: type)
             delegate.checkNoDiagnostics()
         }
@@ -1130,7 +1131,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [allTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: false, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         // Get the dependency closure for the build request and examine it.
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
@@ -1198,7 +1199,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let allTarget = workspace.projects[0].targets[0]
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: ([allTarget] + additionalTargets).map { BuildRequest.BuildTargetInfo(parameters: buildParameters, target:$0) }, continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: useImplicitDependencies, useDryRun: false, buildCommand: buildCommand ?? .build(style: .buildOnly, skipDependencies: skipDependencies))
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspace)
         let buildGraph = await TargetGraphFactory(workspaceContext: context, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: type)
         delegate.checkDiagnostics(format: diagnosticFormat, expectedDiagnostics)
         return buildGraph
@@ -1682,8 +1683,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let resolver = TargetDependencyResolver(
             workspaceContext: workspaceContext,
             buildRequest: buildRequest,
-            buildRequestContext: buildRequestContext,
-            delegate: EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace))
+            buildRequestContext: buildRequestContext)
 
         let configuredTarget = try ConfiguredTarget(
             parameters: buildParametersWithOverrides,
@@ -2024,7 +2024,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         ])
     }()
 
-    func specializationCheck(_ testWorkspace: TestWorkspace, _ targetNames: [String], _ activeRunDestination: RunDestinationInfo, validation: (TargetGraphFactory.GraphType, BuildRequestContext, any TargetGraph, EmptyTargetDependencyResolverDelegate) throws -> Void) async throws {
+    func specializationCheck(_ testWorkspace: TestWorkspace, _ targetNames: [String], _ activeRunDestination: RunDestinationInfo, validation: (TargetGraphFactory.GraphType, BuildRequestContext, any TargetGraph, TargetGraphDiagnosticsRecorder) throws -> Void) async throws {
         let core = try await getCore()
         let workspace = try testWorkspace.load(core)
 
@@ -2040,7 +2040,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
         for type in TargetGraphFactory.GraphType.allCases {
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
             // Get the dependency closure for the build request and examine it.
             let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: type)
@@ -2535,7 +2535,7 @@ fileprivate enum TargetPlatformSpecializationMode {
             }
 
             for type in TargetGraphFactory.GraphType.allCases {
-                let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+                let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
                 // Get the dependency closure for the build request and examine it.
                 let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: type)
@@ -2630,7 +2630,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         // Get the dependency closure for the build request and examine it.
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
@@ -2711,7 +2711,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         // Get the dependency closure for the build request and examine it.
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
@@ -2790,7 +2790,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
         let dependencyClosure = buildGraph.allTargets
@@ -2884,7 +2884,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         // Get the dependency closure for the build request and examine it.
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
@@ -2950,7 +2950,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
         let dependencyClosure = buildGraph.allTargets
@@ -3024,7 +3024,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
         // The build file matches the explicit dependency, so it must not be resolved implicitly: the app depends only on the explicit framework, and no ambiguous-implicit-dependency diagnostic is emitted.
@@ -3100,7 +3100,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [tool1Target, tool2Target], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
         #expect(try buildGraph.dependencies(tool1Target) == [try buildGraph.target(for: libTarget)])
@@ -3154,7 +3154,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [target], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         // Get the dependency closure for the build request and examine it.
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
@@ -3243,7 +3243,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         // Get the dependency closure for the build request and examine it.
         // The app target should depend on the macOS framework target, and the iOS framework target should not be in the dependency closure.
@@ -3338,7 +3338,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         // Get the dependency closure for the build request and examine it.
         // The app target should depend on the macOS framework target, and the iOS framework target should not be in the dependency closure.
@@ -3455,7 +3455,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let uikitFwkTarget = BuildRequest.BuildTargetInfo(parameters: buildParameters, target: project.targets[2])
         let macosFwkTarget = BuildRequest.BuildTargetInfo(parameters: buildParameters, target: project.targets[3])
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         // The macOS app target should depend on the macOS framework target, and the UIKit framework target should not be in the dependency closure.
         do {
@@ -3617,7 +3617,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         // Get the dependency closure for the build request and examine it.
         // The app target should depend on the iOS framework target, and the updated old framework target, but not the really old framework target.
@@ -3657,7 +3657,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: BuildParameters(configuration: "Debug"), buildTargets: [appTarget, fwkTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         // Get the dependency closure for the build request and examine it.
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
@@ -3841,7 +3841,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: BuildParameters(configuration: "Debug"), buildTargets: [testBuildTargetInfo], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         // Get the dependency closure for the build request and examine it.
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
@@ -3946,7 +3946,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         // Get the dependency closure for the build request and examine it.
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
@@ -4049,7 +4049,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         // Get the dependency closure for the build request and examine it.
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
@@ -4197,7 +4197,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         // Get the dependency closure for the build request and examine it.
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
@@ -4260,7 +4260,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         // Get the dependency closure for the build request and examine it.
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
@@ -4327,7 +4327,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         // Get the dependency closure for the build request and examine it.
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
@@ -4420,7 +4420,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         // Get the dependency closure for the build request and examine it.
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
@@ -4510,7 +4510,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         // Get the dependency closure for the build request and examine it.
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
@@ -4560,7 +4560,7 @@ fileprivate enum TargetPlatformSpecializationMode {
 
 
         for type in TargetGraphFactory.GraphType.allCases {
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
             let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: type)
             #expect(buildGraph.allTargets.map({ $0.target.name }) == ["Package"]) // does not contain 'Base' even though we are linking it
         }
@@ -4606,7 +4606,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
 
         for type in TargetGraphFactory.GraphType.allCases {
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
             let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: type)
 
             // Verify that `NameCollision` is used and it's from `Project` not `Package`.
@@ -4646,7 +4646,7 @@ fileprivate enum TargetPlatformSpecializationMode {
 
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget, frameworkTarget, packageProduct], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
 
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
 
@@ -4782,7 +4782,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: true, useImplicitDependencies: true, useDryRun: false)
 
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
 
@@ -4957,7 +4957,7 @@ fileprivate enum TargetPlatformSpecializationMode {
             let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: true, useImplicitDependencies: true, useDryRun: false)
 
             let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
             let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
 
@@ -4985,7 +4985,7 @@ fileprivate enum TargetPlatformSpecializationMode {
             let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: true, useImplicitDependencies: true, useDryRun: false)
 
             let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
             let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
 
@@ -5013,7 +5013,7 @@ fileprivate enum TargetPlatformSpecializationMode {
             let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: true, useImplicitDependencies: true, useDryRun: false)
 
             let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
             let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
 
@@ -5104,7 +5104,7 @@ fileprivate enum TargetPlatformSpecializationMode {
             let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: true, useImplicitDependencies: true, useDryRun: false)
 
             let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
             let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
 
@@ -5118,7 +5118,7 @@ fileprivate enum TargetPlatformSpecializationMode {
             let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [appTarget], continueBuildingAfterErrors: true, useParallelTargets: true, useImplicitDependencies: true, useDryRun: false)
 
             let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
             let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
 
@@ -5280,7 +5280,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let targets = project.targets.map({ BuildRequest.BuildTargetInfo(parameters: parameters, target: $0) })
         let buildRequest = BuildRequest(parameters: parameters, buildTargets: targets, continueBuildingAfterErrors: false, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
         delegate.checkNoDiagnostics()
 
@@ -5372,7 +5372,7 @@ fileprivate enum TargetPlatformSpecializationMode {
         let targets = project.targets.map({ BuildRequest.BuildTargetInfo(parameters: parameters, target: $0) })
         let buildRequest = BuildRequest(parameters: parameters, buildTargets: targets, continueBuildingAfterErrors: false, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
         delegate.checkNoDiagnostics()
 

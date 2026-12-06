@@ -1656,9 +1656,9 @@ package final class BuildOperationTester {
         package let buildRequestContext: BuildRequestContext
         package let buildGraph: any TargetGraph
         package let graphType: TargetGraphFactory.GraphType
-        package let delegate: EmptyTargetDependencyResolverDelegate
+        package let delegate: TargetGraphDiagnosticsRecorder
 
-        fileprivate init(buildRequestContext: BuildRequestContext, buildGraph: any TargetGraph, graphType: TargetGraphFactory.GraphType, delegate: EmptyTargetDependencyResolverDelegate) {
+        fileprivate init(buildRequestContext: BuildRequestContext, buildGraph: any TargetGraph, graphType: TargetGraphFactory.GraphType, delegate: TargetGraphDiagnosticsRecorder) {
             self.buildRequestContext = buildRequestContext
             self.buildGraph = buildGraph
             self.graphType = graphType
@@ -1735,7 +1735,7 @@ package final class BuildOperationTester {
         )
 
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
 
         for type in graphTypes {
             let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: type)

@@ -27,25 +27,30 @@ public struct TargetLinkageGraph: TargetGraph {
     /// The mapping containing the immediate predecessors of each configured target, including implicit dependencies if enabled.
     private let targetDependencies: [ConfiguredTarget: [ResolvedTargetDependency]]
 
+    /// The diagnostics produced while resolving the graph.
+    public let diagnostics: [TargetGraphDiagnostic]
+
     /// Construct a new graph for the given build request.
     ///
     ///
     /// The result closure guarantees that all targets a target depends on appear in the returned array before that target.  Any detected dependency cycles will be broken.
-    public init(workspaceContext: WorkspaceContext, buildRequest: BuildRequest, buildRequestContext: BuildRequestContext, delegate: any TargetDependencyResolverDelegate) async {
+    public init(workspaceContext: WorkspaceContext, buildRequest: BuildRequest, buildRequestContext: BuildRequestContext) async {
+        let diagnostics = TargetGraphDiagnosticsCollector()
         let (allTargets, targetDependencies) = await MacroNamespace.withExpressionInterningEnabled {
             await buildRequestContext.keepAliveSettingsCache {
-                let resolver = LinkageDependencyResolver(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate)
+                let resolver = LinkageDependencyResolver(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, diagnostics: diagnostics)
                 return await resolver.computeGraph()
             }
         }
-        self.init(workspaceContext: workspaceContext, buildRequest: buildRequest, allTargets: allTargets, targetDependencies: targetDependencies)
+        self.init(workspaceContext: workspaceContext, buildRequest: buildRequest, allTargets: allTargets, targetDependencies: targetDependencies, diagnostics: diagnostics.diagnostics)
     }
 
-    public init(workspaceContext: WorkspaceContext, buildRequest: BuildRequest, allTargets: OrderedSet<ConfiguredTarget>, targetDependencies: [ConfiguredTarget: [ResolvedTargetDependency]]) {
+    public init(workspaceContext: WorkspaceContext, buildRequest: BuildRequest, allTargets: OrderedSet<ConfiguredTarget>, targetDependencies: [ConfiguredTarget: [ResolvedTargetDependency]], diagnostics: [TargetGraphDiagnostic] = []) {
         self.workspaceContext = workspaceContext
         self.buildRequest = buildRequest
         self.allTargets = allTargets
         self.targetDependencies = targetDependencies
+        self.diagnostics = diagnostics
     }
 
     /// Get the dependencies of a target in the graph.
@@ -67,8 +72,8 @@ fileprivate extension LinkageDependencyResolver {
         resolver.buildRequestContext
     }
 
-    nonisolated var delegate: any TargetDependencyResolverDelegate {
-        resolver.delegate
+    nonisolated var diagnostics: TargetGraphDiagnosticsCollector {
+        resolver.diagnostics
     }
 }
 
@@ -109,8 +114,8 @@ actor LinkageDependencyResolver {
 
     internal let resolver: DependencyResolver
 
-    init(workspaceContext: WorkspaceContext, buildRequest: BuildRequest, buildRequestContext: BuildRequestContext, delegate: any TargetDependencyResolverDelegate) {
-        resolver = DependencyResolver(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate)
+    init(workspaceContext: WorkspaceContext, buildRequest: BuildRequest, buildRequestContext: BuildRequestContext, diagnostics: TargetGraphDiagnosticsCollector) {
+        resolver = DependencyResolver(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, diagnostics: diagnostics)
     }
 
     fileprivate func computeGraph() async -> (allTargets: OrderedSet<ConfiguredTarget>, targetDependencies: [ConfiguredTarget: [ResolvedTargetDependency]]) {
@@ -239,7 +244,7 @@ actor LinkageDependencyResolver {
         // If this target doesn't define an implicit dependency domain, then don't perform this resolution.
         guard !configuredTargetSettings.globalScope.evaluate(BuiltinMacros.IMPLICIT_DEPENDENCY_DOMAIN).isEmpty else {
             if workspaceContext.userPreferences.enableDebugActivityLogs {
-                delegate.emit(.overrideTarget(configuredTarget), SWBUtil.Diagnostic(behavior: .note, location: .buildSetting(BuiltinMacros.IMPLICIT_DEPENDENCY_DOMAIN), data: DiagnosticData("\(configuredTarget.target.name) not resolving implicit dependencies because IMPLICIT_DEPENDENCY_DOMAIN is empty.")))
+                diagnostics.emit(.overrideTarget(configuredTarget), SWBUtil.Diagnostic(behavior: .note, location: .buildSetting(BuiltinMacros.IMPLICIT_DEPENDENCY_DOMAIN), data: DiagnosticData("\(configuredTarget.target.name) not resolving implicit dependencies because IMPLICIT_DEPENDENCY_DOMAIN is empty.")))
             }
             return []
         }
@@ -548,7 +553,7 @@ actor LinkageDependencyResolver {
                 location = .buildFile(buildFileGUID: buildFile.guid, buildPhaseGUID: buildPhase.guid, targetGUID: configuredTarget.target.guid)
             }
 
-            delegate.emit(.overrideTarget(configuredTarget), SWBUtil.Diagnostic(behavior: .warning, location: location, data: DiagnosticData("Multiple targets match implicit dependency for \(source.valueForDisplay). Consider adding an explicit dependency on the intended target to resolve this ambiguity.", component: .targetIntegrity), childDiagnostics: candidateConfiguredTargets.map({ dependency -> Diagnostic in
+            diagnostics.emit(.overrideTarget(configuredTarget), SWBUtil.Diagnostic(behavior: .warning, location: location, data: DiagnosticData("Multiple targets match implicit dependency for \(source.valueForDisplay). Consider adding an explicit dependency on the intended target to resolve this ambiguity.", component: .targetIntegrity), childDiagnostics: candidateConfiguredTargets.map({ dependency -> Diagnostic in
                 let project = workspaceContext.workspace.project(for: dependency.target)
                 return Diagnostic(behavior: .note, location: .unknown, data: DiagnosticData("Target '\(dependency.target.name)' (in project '\(project.name)')"))
             })))
@@ -562,17 +567,17 @@ actor LinkageDependencyResolver {
 
         switch rejectionReason {
         case let .supportedPlatforms(candidateDependency, candidateSupportedPlatforms, currentTarget, currentSupportedPlatform):
-            delegate.emit(.overrideTarget(currentTarget), SWBUtil.Diagnostic(behavior: .note, location: .buildSetting(BuiltinMacros.SUPPORTED_PLATFORMS), data: DiagnosticData("\(candidateDependency.target.name) rejected as an implicit dependency because its SUPPORTED_PLATFORMS '\(candidateSupportedPlatforms.sorted().joined(separator: " "))' does not contain this target's platform '\(currentSupportedPlatform)'.")))
+            diagnostics.emit(.overrideTarget(currentTarget), SWBUtil.Diagnostic(behavior: .note, location: .buildSetting(BuiltinMacros.SUPPORTED_PLATFORMS), data: DiagnosticData("\(candidateDependency.target.name) rejected as an implicit dependency because its SUPPORTED_PLATFORMS '\(candidateSupportedPlatforms.sorted().joined(separator: " "))' does not contain this target's platform '\(currentSupportedPlatform)'.")))
         case let .platform(candidateDependency, candidatePlatform, currentTarget, currentPlatform):
-            delegate.emit(.overrideTarget(currentTarget), SWBUtil.Diagnostic(behavior: .note, location: .unknown, data: DiagnosticData("\(candidateDependency.target.name) rejected as an implicit dependency because its platform identifier '\(candidatePlatform?.identifier ?? "")' is not equal to this target's platform identifier '\(currentPlatform?.identifier ?? "")'.")))
+            diagnostics.emit(.overrideTarget(currentTarget), SWBUtil.Diagnostic(behavior: .note, location: .unknown, data: DiagnosticData("\(candidateDependency.target.name) rejected as an implicit dependency because its platform identifier '\(candidatePlatform?.identifier ?? "")' is not equal to this target's platform identifier '\(currentPlatform?.identifier ?? "")'.")))
         case let .architectures(candidateDependency, candidateArchitectures, currentTarget, currentArchitectures):
-            delegate.emit(.overrideTarget(currentTarget), SWBUtil.Diagnostic(behavior: .note, location: .buildSetting(BuiltinMacros.ARCHS), data: DiagnosticData("\(candidateDependency.target.name) rejected as an implicit dependency because its ARCHS '\(candidateArchitectures.sorted().joined(separator: " "))' are not a superset of this target's ARCHS '\(currentArchitectures.sorted().joined(separator: " "))'.")))
+            diagnostics.emit(.overrideTarget(currentTarget), SWBUtil.Diagnostic(behavior: .note, location: .buildSetting(BuiltinMacros.ARCHS), data: DiagnosticData("\(candidateDependency.target.name) rejected as an implicit dependency because its ARCHS '\(candidateArchitectures.sorted().joined(separator: " "))' are not a superset of this target's ARCHS '\(currentArchitectures.sorted().joined(separator: " "))'.")))
         case let .sdkVariant(candidateDependency, candidateSDKVariant, currentTarget, currentSDKVariant):
-            delegate.emit(.overrideTarget(currentTarget), SWBUtil.Diagnostic(behavior: .note, location: .buildSetting(BuiltinMacros.SDK_VARIANT), data: DiagnosticData("\(candidateDependency.target.name) rejected as an implicit dependency because its SDK_VARIANT '\(candidateSDKVariant ?? "<nil>")' is not equal to this target's SDK_VARIANT '\(currentSDKVariant ?? "<nil>")' and it is not zippered.")))
+            diagnostics.emit(.overrideTarget(currentTarget), SWBUtil.Diagnostic(behavior: .note, location: .buildSetting(BuiltinMacros.SDK_VARIANT), data: DiagnosticData("\(candidateDependency.target.name) rejected as an implicit dependency because its SDK_VARIANT '\(candidateSDKVariant ?? "<nil>")' is not equal to this target's SDK_VARIANT '\(currentSDKVariant ?? "<nil>")' and it is not zippered.")))
         case .implicitDependencyDomain(candidateDependency: let candidateDependency, candidateDomain: let candidateDomain, currentTarget: let currentTarget, currentDomain: let currentDomain):
-            delegate.emit(.overrideTarget(currentTarget), SWBUtil.Diagnostic(behavior: .note, location: .buildSetting(BuiltinMacros.IMPLICIT_DEPENDENCY_DOMAIN), data: DiagnosticData("\(candidateDependency.target.name) rejected as an implicit dependency because its IMPLICIT_DEPENDENCY_DOMAIN '\(candidateDomain)' is not equal to this target's domain '\(currentDomain)'.")))
+            diagnostics.emit(.overrideTarget(currentTarget), SWBUtil.Diagnostic(behavior: .note, location: .buildSetting(BuiltinMacros.IMPLICIT_DEPENDENCY_DOMAIN), data: DiagnosticData("\(candidateDependency.target.name) rejected as an implicit dependency because its IMPLICIT_DEPENDENCY_DOMAIN '\(candidateDomain)' is not equal to this target's domain '\(currentDomain)'.")))
         case .emptyImplicitDependencyDomain(candidateDependency: let candidateDependency, currentTarget: let currentTarget, currentDomain: let currentDomain):
-            delegate.emit(.overrideTarget(currentTarget), SWBUtil.Diagnostic(behavior: .note, location: .buildSetting(BuiltinMacros.IMPLICIT_DEPENDENCY_DOMAIN), data: DiagnosticData("\(candidateDependency.target.name) rejected as an implicit dependency because its IMPLICIT_DEPENDENCY_DOMAIN is empty (trying to match this target's domain '\(currentDomain)').")))
+            diagnostics.emit(.overrideTarget(currentTarget), SWBUtil.Diagnostic(behavior: .note, location: .buildSetting(BuiltinMacros.IMPLICIT_DEPENDENCY_DOMAIN), data: DiagnosticData("\(candidateDependency.target.name) rejected as an implicit dependency because its IMPLICIT_DEPENDENCY_DOMAIN is empty (trying to match this target's domain '\(currentDomain)').")))
         }
     }
 }

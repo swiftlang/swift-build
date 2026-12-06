@@ -13,6 +13,7 @@
 public import SWBUtil
 import struct SWBProtocol.RunDestinationInfo
 import SWBMacro
+import Synchronization
 
 extension ProductReference {
     /// Like `evaluatedName(scope:)`, but only invokes `computeSettings` when the product reference name
@@ -27,16 +28,67 @@ extension ProductReference {
 public protocol TargetGraph: Sendable {
     var allTargets: OrderedSet<ConfiguredTarget> { get }
 
+    /// The diagnostics produced while resolving the graph.
+    var diagnostics: [TargetGraphDiagnostic] { get }
+
     func dependencies(of target: ConfiguredTarget) -> [ConfiguredTarget]
 }
 
-/// The delegate used when constructing a target graph.
-public protocol TargetDependencyResolverDelegate: AnyObject, TargetDiagnosticProducingDelegate {
-    /// Emit a diagnostic for target dependency resolution.
-    func emit(_ diagnostic: Diagnostic)
+extension TargetGraph {
+    /// Whether any errors were produced while resolving the graph.
+    public var hasErrors: Bool {
+        diagnostics.contains { $0.diagnostic.behavior == .error }
+    }
 
-    /// Called to report a status message on the resolver progress.
-    func updateProgress(statusMessage: String, showInLog: Bool)
+    /// Emit the diagnostics produced while resolving the graph to `delegate`.
+    public func emitDiagnostics(to delegate: any TargetDiagnosticProducingDelegate) {
+        for entry in diagnostics {
+            if let target = entry.target {
+                delegate.emit(.overrideTarget(target), entry.diagnostic)
+            } else {
+                delegate.emit(entry.diagnostic)
+            }
+        }
+    }
+}
+
+public struct TargetGraphDiagnostic: Sendable {
+    public let target: ConfiguredTarget?
+    public let diagnostic: Diagnostic
+
+    public init(target: ConfiguredTarget?, diagnostic: Diagnostic) {
+        self.target = target
+        self.diagnostic = diagnostic
+    }
+}
+
+final class TargetGraphDiagnosticsCollector: TargetDiagnosticProducingDelegate, Sendable {
+    private final class Storage: Sendable {
+        let diagnostics = SWBMutex<[TargetGraphDiagnostic]>([])
+    }
+
+    private let storage = Storage()
+    private let engines = SWBMutex<[ConfiguredTarget?: DiagnosticsEngine]>([:])
+
+    var diagnosticContext: DiagnosticContextData {
+        DiagnosticContextData(target: nil)
+    }
+
+    func diagnosticsEngine(for target: ConfiguredTarget?) -> DiagnosticProducingDelegateProtocolPrivate<DiagnosticsEngine> {
+        .init(engines.withLock { engines in
+            engines.getOrInsert(target) {
+                let engine = DiagnosticsEngine()
+                engine.addHandler { [storage] diagnostic in
+                    storage.diagnostics.withLock { $0.append(TargetGraphDiagnostic(target: target, diagnostic: diagnostic)) }
+                }
+                return engine
+            }
+        })
+    }
+
+    var diagnostics: [TargetGraphDiagnostic] {
+        storage.diagnostics.withLock { $0 }
+    }
 }
 
 /// A structure of properties which should be superimposed, that is, imposed on all compatible versions of a target in the build graph.  Applying them will coalesce targets in the dependency graph which are otherwise identical except for the presence of these properties.
@@ -367,7 +419,7 @@ struct SpecializationParameters: Hashable, CustomStringConvertible {
         hasher.combine(superimposedProperties)
     }
 
-    public func emitDiagnostics(to delegate: any TargetDependencyResolverDelegate) {
+    func emitDiagnostics(to delegate: any TargetDiagnosticProducingDelegate) {
         for diag in diagnostics {
             delegate.emit(diag)
         }
@@ -479,7 +531,7 @@ extension SpecializationParameters {
     let buildRequest: BuildRequest
     let buildRequestContext: BuildRequestContext
     let workspaceContext: WorkspaceContext
-    nonisolated let delegate: any TargetDependencyResolverDelegate
+    nonisolated let diagnostics: TargetGraphDiagnosticsCollector
 
     /// Target-specific build parameters from the build request, accessible by target.
     let buildParametersByTarget: [Target: BuildParameters]
@@ -521,11 +573,11 @@ extension SpecializationParameters {
     let disableConcurrentDependencyResolution = UserDefaults.disableConcurrentDependencyResolution
     let makeAggregateTargetsTransparentForSpecialization = UserDefaults.makeAggregateTargetsTransparentForSpecialization
 
-    init(workspaceContext: WorkspaceContext, buildRequest: BuildRequest, buildRequestContext: BuildRequestContext, delegate: any TargetDependencyResolverDelegate) {
+    init(workspaceContext: WorkspaceContext, buildRequest: BuildRequest, buildRequestContext: BuildRequestContext, diagnostics: TargetGraphDiagnosticsCollector) {
         self.buildRequest = buildRequest
         self.buildRequestContext = buildRequestContext
         self.workspaceContext = workspaceContext
-        self.delegate = delegate
+        self.diagnostics = diagnostics
 
         if buildRequest.buildsIndexWorkspaceDescription {
             // For the index build, multiple build parameters are applied during configuration of a target (to configure for multiple platforms) and the build parameters for each target in the build request is not relevant.
@@ -768,7 +820,7 @@ extension SpecializationParameters {
 
                         let behavior: Diagnostic.Behavior = buildRequest.enableIndexBuildArena ? .warning : .error
                         let data = DiagnosticData("multiple configured targets of '\(target.name)' are being created for \(currentSettings.platform?.displayName ?? "")")
-                        delegate.emit(Diagnostic(behavior: behavior, location: .unknown, data: data))
+                        diagnostics.emit(Diagnostic(behavior: behavior, location: .unknown, data: data))
                         hasMultipleTargets = true
                     }
                 }
@@ -874,14 +926,14 @@ extension SpecializationParameters {
 
                     if let specializedSupportedPlatforms = specialization.supportedPlatforms, let imposedPlatform = imposedPlatform {
                         let data = DiagnosticData("Target '\(forTarget.name)' does not support any of the imposed platforms '\(specializedSupportedPlatforms.joined(separator: " "))' and a single platform could not be chosen from its own supported platforms '\(supportedPlatforms.joined(separator: " "))'. For backwards compatibility, it will be built for \(imposedPlatform.displayName).")
-                        delegate.emit(Diagnostic(behavior: .warning, location: .unknown, data: data))
+                        diagnostics.emit(Diagnostic(behavior: .warning, location: .unknown, data: data))
                     } else {
                         // Since imposing a platform implies imposing `SUPPORTED_PLATFORMS` as well, I think this is only reachable if the imposed platform is nil.
                         // We emit extra diagnostics about the imposed parameters here because it's likely something strange has happened if we get here.
-                        specialization.emitDiagnostics(to: delegate)
+                        specialization.emitDiagnostics(to: diagnostics)
                         let data = DiagnosticData("Could not choose a single platform for target '\(forTarget.name)' from the supported platforms '\(supportedPlatforms.joined(separator: " "))'. \(imposedParameters?.description ?? "(No specialization parameters.)")")
                         let warnOnly = UserDefaults.platformSpecializationWarnOnly
-                        delegate.emit(Diagnostic(behavior: warnOnly ? .warning : .error, location: .unknown, data: data))
+                        diagnostics.emit(Diagnostic(behavior: warnOnly ? .warning : .error, location: .unknown, data: data))
                     }
                 }
             }
@@ -930,7 +982,7 @@ extension SpecializationParameters {
                     // having a build description, severely hampering semantic functionality.
                     let behavior: Diagnostic.Behavior = buildRequest.enableIndexBuildArena ? .warning : .error
 
-                    delegate.emit(Diagnostic(behavior: behavior, location: .unknown, data: data, childDiagnostics: {
+                    diagnostics.emit(Diagnostic(behavior: behavior, location: .unknown, data: data, childDiagnostics: {
                         switch specialization.source {
                         case .synthesized, .workspace:
                             []
@@ -947,7 +999,7 @@ extension SpecializationParameters {
                 } else if let suffix = suffixes.only {
                     imposedCanonicalNameSuffix = suffix
                 } else {
-                    delegate.error("cannot impose multiple sdk suffixes on target '\(forTarget.name)': \(suffixes.joined(separator: ", "))")
+                    diagnostics.error("cannot impose multiple sdk suffixes on target '\(forTarget.name)': \(suffixes.joined(separator: ", "))")
                     imposedCanonicalNameSuffix = ""
                 }
             } else {
@@ -957,7 +1009,7 @@ extension SpecializationParameters {
                 } else if let suffix = suffixes.only {
                     imposedCanonicalNameSuffix = suffix
                 } else {
-                    delegate.error("cannot impose multiple sdk suffixes on target '\(forTarget.name)': \(suffixes.joined(separator: ", "))")
+                    diagnostics.error("cannot impose multiple sdk suffixes on target '\(forTarget.name)': \(suffixes.joined(separator: ", "))")
                     imposedCanonicalNameSuffix = nil
                 }
             }
@@ -1066,7 +1118,7 @@ extension SpecializationParameters {
         }
 
         let data = DiagnosticData("unsupported configuration: the aggregate target '\(configuredTarget.target.name)' has package dependencies, but targets that build for different platforms depend on it")
-        delegate.emit(Diagnostic(behavior: .error, location: .unknown, data: data))
+        diagnostics.emit(Diagnostic(behavior: .error, location: .unknown, data: data))
     }
 
     /// The reason _why_ an explicit target dependency was skipped in the current build context.
@@ -1097,22 +1149,22 @@ extension SpecializationParameters {
             let currentFilterString = filteringContext.currentPlatformFilter?.comparisonString.nilIfEmpty ?? "<none>"
 
             // Only try to show the dependency name (and not the GUID), because the GUID is not likely to be useful if we know the dependency is skipped due to platform filters (since they can be clearly seen).
-            delegate.emit(.overrideTarget(configuredTarget), SWBUtil.Diagnostic(behavior: .note, location: .unknown, data: DiagnosticData("Skipping target dependency '\(targetDependency.name ?? "(null)")' because its platform filter (\(filterString)) does not match the platform filter of the current context (\(currentFilterString)).")))
+            diagnostics.emit(.overrideTarget(configuredTarget), SWBUtil.Diagnostic(behavior: .note, location: .unknown, data: DiagnosticData("Skipping target dependency '\(targetDependency.name ?? "(null)")' because its platform filter (\(filterString)) does not match the platform filter of the current context (\(currentFilterString)).")))
         case .buildConfigurationFilter:
             let filterString = targetDependency.buildConfigurationFilters.sorted().map(\.buildConfiguration).joined(separator: ", ").nilIfEmpty ?? "<none>"
             let currentFilterString = filteringContext.currentBuildConfigurationFilter?.buildConfiguration.nilIfEmpty ?? "<none>"
 
             // Only try to show the dependency name (and not the GUID), because the GUID is not likely to be useful if we know the dependency is skipped due to build configuration filters (since they can be clearly seen).
-            delegate.emit(.overrideTarget(configuredTarget), SWBUtil.Diagnostic(behavior: .note, location: .unknown, data: DiagnosticData("Skipping target dependency '\(targetDependency.name ?? "(null)")' because its build configuration filter (\(filterString)) does not match the build configuration filter of the current context (\(currentFilterString)).")))
+            diagnostics.emit(.overrideTarget(configuredTarget), SWBUtil.Diagnostic(behavior: .note, location: .unknown, data: DiagnosticData("Skipping target dependency '\(targetDependency.name ?? "(null)")' because its build configuration filter (\(filterString)) does not match the build configuration filter of the current context (\(currentFilterString)).")))
 
         case .excludedTargetDependency:
             // Only try to show the dependency name (and not the GUID) because the GUID is not likely to be useful if we know the dependency is skipped due to EXCLUDED_EXPLICIT_TARGET_DEPENDENCIES.
-            delegate.emit(.overrideTarget(configuredTarget), SWBUtil.Diagnostic(behavior: .note, location: .unknown, data: DiagnosticData("Skipping target dependency '\(targetDependency.name ?? "(null)")' because it is listed in EXCLUDED_EXPLICIT_TARGET_DEPENDENCIES.")))
+            diagnostics.emit(.overrideTarget(configuredTarget), SWBUtil.Diagnostic(behavior: .note, location: .unknown, data: DiagnosticData("Skipping target dependency '\(targetDependency.name ?? "(null)")' because it is listed in EXCLUDED_EXPLICIT_TARGET_DEPENDENCIES.")))
         case .notFound:
             let targetDependencyInfix = targetDependency.guid.nilIfEmpty.map { guid in "target with GUID '\(guid)'" } ?? "such target"
 
             // Always try to show both the dependency name and GUID, because the GUID of a missing dependency is likely useful for debugging purposes.
-            delegate.emit(.overrideTarget(configuredTarget), SWBUtil.Diagnostic(behavior: .note, location: .unknown, data: DiagnosticData("Skipping target dependency '\(targetDependency.name ?? "(null)")' because there is no \(targetDependencyInfix) in the workspace (it may exist in a project pointed to by a missing project reference).")))
+            diagnostics.emit(.overrideTarget(configuredTarget), SWBUtil.Diagnostic(behavior: .note, location: .unknown, data: DiagnosticData("Skipping target dependency '\(targetDependency.name ?? "(null)")' because there is no \(targetDependencyInfix) in the workspace (it may exist in a project pointed to by a missing project reference).")))
         }
     }
 }

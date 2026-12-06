@@ -18,27 +18,6 @@ import SWBTaskConstruction
 import SWBTaskExecution
 import SWBUtil
 
-final private class ResolverDelegate: TargetDependencyResolverDelegate {
-    var cancelled: Bool { false }
-    func emit(_ diagnostic: Diagnostic) {
-        _diagnosticsEngine.emit(diagnostic)
-    }
-    func updateProgress(statusMessage: String, showInLog: Bool) {}
-    let diagnosticContext: DiagnosticContextData = .init(target: nil)
-    private var _diagnosticsEngine: DiagnosticsEngine = DiagnosticsEngine()
-    func diagnosticsEngine(for target: ConfiguredTarget?) -> DiagnosticProducingDelegateProtocolPrivate<DiagnosticsEngine> {
-        .init(_diagnosticsEngine)
-    }
-    var hasErrors: Bool {
-        _diagnosticsEngine.hasErrors
-    }
-    var diagnostics: [Diagnostic] {
-        _diagnosticsEngine.diagnostics
-    }
-    init() {
-    }
-}
-
 private func constructTargetBuildGraph(for targetGUIDs: [TargetGUID], in workspaceContext: WorkspaceContext, buildParameters: BuildParametersMessagePayload, includeImplicitDependencies: Bool, dependencyScope: DependencyScopeMessagePayload) async throws -> TargetBuildGraph {
     var targets: [SWBCore.Target] = []
     for guid in targetGUIDs {
@@ -49,7 +28,6 @@ private func constructTargetBuildGraph(for targetGUIDs: [TargetGUID], in workspa
     }
     let parameters = try BuildParameters(from: buildParameters, core: workspaceContext.core)
     let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
-    let delegate = ResolverDelegate()
 
     let scope: DependencyScope
     switch dependencyScope {
@@ -67,10 +45,9 @@ private func constructTargetBuildGraph(for targetGUIDs: [TargetGUID], in workspa
                                                                  useImplicitDependencies: includeImplicitDependencies,
                                                                  useDryRun: false),
                                       buildRequestContext: buildRequestContext,
-                                      delegate: delegate,
                                       purpose: .dependencyGraph)
-    if delegate.hasErrors {
-        throw StubError.error("unable to get target build graph:\n" + delegate.diagnostics.map { $0.formatLocalizedDescription(.debug) }.joined(separator: "\n"))
+    if buildGraph.hasErrors {
+        throw StubError.error("unable to get target build graph:\n" + buildGraph.diagnostics.map { $0.diagnostic.formatLocalizedDescription(.debug) }.joined(separator: "\n"))
     }
     return buildGraph
 }
