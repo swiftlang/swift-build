@@ -556,13 +556,7 @@ fileprivate struct SwiftTaskConstructionTests: CoreBasedTests {
             }
 
             // Verify there is a task to create the mock Info.plist
-            results.checkTasks(.matchRuleType("WriteAuxiliaryFile"), .matchRuleItemBasename("empty.plist")) { tasks in
-                let sortedTasks = tasks.sorted { $0.ruleInfo.lexicographicallyPrecedes($1.ruleInfo) }
-                if SWBFeatureFlag.enableDefaultInfoPlistTemplateKeys.value {
-                    sortedTasks[0].checkRuleInfo(["WriteAuxiliaryFile", "/tmp/Test/aProject/build/aProject.build/Debug/AppTarget.build/empty.plist"])
-                    sortedTasks[1].checkRuleInfo(["WriteAuxiliaryFile", "/tmp/Test/aProject/build/aProject.build/Debug/FwkTarget.build/empty.plist"])
-                }
-            }
+            results.checkTasks(.matchRuleType("WriteAuxiliaryFile"), .matchRuleItemBasename("empty.plist")) { _ in }
 
             // check the remaining auxiliary files tasks, which should just be headermaps.
             results.checkTasks(.matchRuleType("WriteAuxiliaryFile")) { tasks in

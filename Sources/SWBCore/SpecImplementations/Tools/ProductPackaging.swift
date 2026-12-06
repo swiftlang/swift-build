@@ -114,10 +114,7 @@ public final class ProductPackagingToolSpec : GenericCommandLineToolSpec, SpecId
                     entitlementsDictionary["com.apple.security.get-task-allow"] = nil
                 }
 
-                // rdar://142845111 (Turn on `AppSandboxConflictingValuesEmitsWarning` by default)
-                if SWBFeatureFlag.enableAppSandboxConflictingValuesEmitsWarning.value {
-                    EntitlementConflictDiagnosticEmitter.checkForConflicts(cbc, delegate, entitlementsDictionary: entitlementsDictionary, entitlementsPath: codeSignEntitlementsInput?.absolutePath)
-                }
+                EntitlementConflictDiagnosticEmitter.checkForConflicts(cbc, delegate, entitlementsDictionary: entitlementsDictionary, entitlementsPath: codeSignEntitlementsInput?.absolutePath)
 
                 if cbc.producer.platform?.signingContext.supportsAppSandboxAndHardenedRuntime() == true {
                     // Inject entitlements that are settable via build settings.

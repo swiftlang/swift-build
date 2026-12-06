@@ -999,11 +999,6 @@ fileprivate struct ResourcesTaskConstructionTests: CoreBasedTests {
                         .path("\(SRCROOT)/build/Debug/App.app/Contents/Resources/Base.lproj/baz.storyboardc"),
                     ])
                 }
-
-                if SWBFeatureFlag.enableDefaultInfoPlistTemplateKeys.value {
-                    // There should be a process Info.plist task.
-                    results.checkTask(.matchTarget(target), .matchRuleType("ProcessInfoPlistFile")) { _ in }
-                }
             }
 
             // Skip the plist and validate tasks.

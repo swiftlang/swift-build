@@ -2128,19 +2128,11 @@ fileprivate struct InfoPlistProcessorTaskTests: CoreBasedTests {
                 return
             }
 
-            if SWBFeatureFlag.enableDefaultInfoPlistTemplateKeys.value {
-                #expect(dict["CFBundleExecutable"]?.stringValue == "TestApp")
-                #expect(dict["CFBundleIdentifier"]?.stringValue == "com.apple.TestApp")
-                #expect(dict["CFBundleInfoDictionaryVersion"]?.stringValue == "6.0")
-                #expect(dict["CFBundleName"]?.stringValue == "TestApp")
-                #expect(dict["LSRequiresIPhoneOS"]?.boolValue == true)
-            } else {
-                #expect(dict["CFBundleExecutable"] == nil)
-                #expect(dict["CFBundleIdentifier"] == nil)
-                #expect(dict["CFBundleInfoDictionaryVersion"] == nil)
-                #expect(dict["CFBundleName"] == nil)
-                #expect(dict["LSRequiresIPhoneOS"] == nil)
-            }
+            #expect(dict["CFBundleExecutable"] == nil)
+            #expect(dict["CFBundleIdentifier"] == nil)
+            #expect(dict["CFBundleInfoDictionaryVersion"] == nil)
+            #expect(dict["CFBundleName"] == nil)
+            #expect(dict["LSRequiresIPhoneOS"] == nil)
 
             // Corresponding build settings weren't supplied, so these should be elided
             #expect(dict["CFBundleDevelopmentRegion"] == nil)

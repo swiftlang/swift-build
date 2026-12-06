@@ -799,7 +799,7 @@ fileprivate struct CodeSignTaskConstructionTests: CoreBasedTests {
         }
     }
 
-    @Test(.requireSDKs(.macOS), .userDefaults(["AppSandboxConflictingValuesEmitsWarning":"1"]))
+    @Test(.requireSDKs(.macOS))
     func appSandboxEntitlementAndBuildSettingConflictEmitsExpectedDiagnostics() async throws {
         let testProject = TestProject(
             "aProject",
