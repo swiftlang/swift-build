@@ -82,7 +82,7 @@ import Foundation
         do {
             let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [t1], dependencyScope: .buildRequest, continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
             let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
             let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
             #expect(buildGraph.allTargets.map({ $0.target.name }) == ["T1"])
             #expect(try buildGraph.dependencies(t1).map(\.target.name) == [])
@@ -91,7 +91,7 @@ import Foundation
         do {
             let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [t1, t2], dependencyScope: .buildRequest, continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
             let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
             let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
             #expect(buildGraph.allTargets.map({ $0.target.name }) == ["T2", "T1"])
             #expect(try buildGraph.dependencies(t1).map(\.target.name) == ["T2"])
@@ -163,7 +163,7 @@ import Foundation
         do {
             let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [t1], dependencyScope: .workspace, continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
             let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
             let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
             #expect(buildGraph.allTargets.map({ $0.target.name }) == ["T3", "T2"])
             delegate.checkNoDiagnostics()
@@ -234,7 +234,7 @@ import Foundation
 
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [t1, t3], dependencyScope: .buildRequest, continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
         #expect(buildGraph.allTargets.map({ $0.target.name }) == ["T3", "T1"])
         #expect(try buildGraph.dependencies(t1).map(\.target.name) == ["T3"])
@@ -366,7 +366,7 @@ import Foundation
 
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [t1, t2, t3, t6, t7, t8], dependencyScope: .buildRequest, continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
         #expect(buildGraph.allTargets.map({ $0.target.name }) == ["T8", "T6", "T7", "T2", "T3", "T1"])
         #expect(try buildGraph.dependencies(t1).map(\.target.name) == ["T2", "T3"])
@@ -469,7 +469,7 @@ import Foundation
         do {
             let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [t1, t2, t3], dependencyScope: .buildRequest, continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
             let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
             let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
             #expect(buildGraph.allTargets.map({ $0.target.name }) == ["T3", "T2", "T1"])
             #expect(try buildGraph.dependencies(t1).map(\.target.name) == ["T2"])
@@ -481,7 +481,7 @@ import Foundation
         do {
             let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [t1, t2, t3, t4], dependencyScope: .buildRequest, continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
             let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
             let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
             #expect(buildGraph.allTargets.map({ $0.target.name }) == ["T3", "T4", "T2", "T1"])
             #expect(try buildGraph.dependencies(t1).map(\.target.name) == ["T2"])
@@ -494,7 +494,7 @@ import Foundation
         do {
             let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [t1, t2, t3, t5], dependencyScope: .buildRequest, continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
             let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
             let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
             #expect(buildGraph.allTargets.map({ $0.target.name }) == ["T5", "T3", "T2", "T1"])
             #expect(try buildGraph.dependencies(t1).map(\.target.name) == ["T2"])
@@ -575,7 +575,7 @@ import Foundation
 
         let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [t1, t3], dependencyScope: .buildRequest, continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
         let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
-        let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+        let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
         let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
         #expect(buildGraph.allTargets.map({ $0.target.name }) == ["T3", "T1", "T3"])
         let t3ConfiguredAsDependencyOfT2 = buildGraph.allTargets[0]
@@ -698,7 +698,7 @@ import Foundation
         do {
             let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [t1], dependencyScope: .buildRequest, continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
             let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
             let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
             #expect(buildGraph.allTargets.map({ $0.target.name }) == ["T1"])
             #expect(try buildGraph.dependencies(t1).map(\.target.name) == [])
@@ -707,7 +707,7 @@ import Foundation
         do {
             let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [t1, packageProductWithTransitiveRefs], dependencyScope: .buildRequest, continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
             let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
             let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
             #expect(buildGraph.allTargets.map({ $0.target.name }) == ["C_Impl", "C", "E", "D", "PackageProductWithTransitiveRefs", "T1"])
         }
@@ -715,7 +715,7 @@ import Foundation
         do {
             let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [t1, packageProductWithTransitiveRefs, somePackageProduct], dependencyScope: .buildRequest, continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: true, useDryRun: false)
             let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
-            let delegate = EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace)
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspaceContext.workspace)
             let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: .dependency)
             #expect(buildGraph.allTargets.map({ $0.target.name }) == ["C_Impl", "C", "E", "D", "A", "SomePackageProduct", "PackageProductWithTransitiveRefs", "T1"])
         }
