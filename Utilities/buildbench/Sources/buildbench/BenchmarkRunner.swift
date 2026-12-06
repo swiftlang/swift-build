@@ -48,6 +48,18 @@ struct BenchmarkRunner {
         }
     }
 
+    private var swiftpmUserDirectory: URL { workDirectory.appending("swiftpm-user") }
+
+    private func swiftpmIsolationArguments() throws -> [String] {
+        var args: [String] = []
+        for (option, name) in [("--config-path", "configuration"), ("--security-path", "security"), ("--cache-path", "cache")] {
+            let directory = swiftpmUserDirectory.appending(name)
+            try FileManager.default.makeDirectory(directory)
+            args += [option, directory.path]
+        }
+        return args
+    }
+
     private func log(_ name: String, in directory: URL) -> URL? {
         verbose ? nil : directory.appending("\(name).log")
     }
@@ -177,7 +189,8 @@ struct BenchmarkRunner {
         case .swiftpm:
             let bin = try swiftpmBinDirectory(side)
             return Command(
-                arguments: [bin.appending("swift-package").path, "--package-path", projectDirectory.path, "--scratch-path", side.buildDirectory.path, "resolve"],
+                arguments: [bin.appending("swift-package").path, "--package-path", projectDirectory.path, "--scratch-path", side.buildDirectory.path]
+                    + (try swiftpmIsolationArguments()) + ["resolve"],
                 environment: spec.environment
             )
         case .xcode:
@@ -200,7 +213,7 @@ struct BenchmarkRunner {
                 "--configuration", options.configuration,
                 "-Xswiftc", "-module-cache-path", "-Xswiftc", side.moduleCacheDirectory.path,
                 "--trace-events-file", artifact.path,
-            ]
+            ] + (try swiftpmIsolationArguments())
             if let product = options.product { args += ["--product", product] }
             if let target = options.target { args += ["--target", target] }
             if options.buildTests { args.append("--build-tests") }
