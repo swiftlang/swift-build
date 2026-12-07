@@ -27,6 +27,11 @@ public final class BuildRequestContext: Sendable {
 
     private let filesSignatureCache = Registry<[Path], Lazy<FilesSignature>>()
 
+    /// Gets the result of the property-binding pass of settings construction.
+    func getCachedSettingsBoundProperties(_ parameters: BuildParameters, settingsContext: SettingsContext) -> SettingsBoundPropertiesResult {
+        workspaceContext.workspaceSettingsCache.getCachedSettingsBoundProperties(parameters, settingsContext: settingsContext, buildRequestContext: self, filesSignature: filesSignature(for:))
+    }
+
     /// Gets the file signature for the specified set of paths. This is cached for the lifetime of the build request.
     private func filesSignature(for paths: [Path]) -> FilesSignature {
         filesSignatureCache.getOrInsert(paths) { workspaceContext.fs.filesSignature(paths) }

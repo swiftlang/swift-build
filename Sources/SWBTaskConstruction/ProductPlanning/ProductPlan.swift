@@ -328,31 +328,46 @@ package final class GlobalProductPlan: GlobalTargetInfoProvider
         let linkageGraphCache = AsyncCache<LinkageGraphCacheKey, TargetLinkageGraph>()
         let getLinkageGraph: @Sendable () async throws -> TargetLinkageGraph = {
             try await linkageGraphCache.value(forKey: LinkageGraphCacheKey.only) {
-                await TargetLinkageGraph(workspaceContext: planRequest.workspaceContext, buildRequest: planRequest.buildRequest, buildRequestContext: planRequest.buildRequestContext, delegate: WrappingDelegate(delegate: delegate))
+                let linkageGraph = await TargetLinkageGraph(workspaceContext: planRequest.workspaceContext, buildRequest: planRequest.buildRequest, buildRequestContext: planRequest.buildRequestContext)
+                linkageGraph.emitDiagnostics(to: delegate)
+                return linkageGraph
             }
         }
 
         // Perform post-processing analysis of the build graph
         self.clientsOfBundlesByTarget = Self.computeBundleClients(buildGraph: planRequest.buildGraph, buildRequestContext: planRequest.buildRequestContext)
-        self.artifactBundlesByTarget = await Self.computeArtifactBundleInfo(buildGraph: planRequest.buildGraph, provisioningInputs: planRequest.provisioningInputs, buildRequest: planRequest.buildRequest, buildRequestContext: planRequest.buildRequestContext, workspaceContext: planRequest.workspaceContext, getLinkageGraph: getLinkageGraph, metadataCache: self.artifactBundleMetadataCache, delegate: delegate)
+        self.artifactBundlesByTarget = await Self.computeArtifactBundleInfo(buildGraph: planRequest.buildGraph, buildRequest: planRequest.buildRequest, buildRequestContext: planRequest.buildRequestContext, workspaceContext: planRequest.workspaceContext, getLinkageGraph: getLinkageGraph, metadataCache: self.artifactBundleMetadataCache, delegate: delegate)
         (self.ipiClangModuleNamesByTarget, self.ipiClangInvalidationPaths) = Self.computeIPIClangInfo(buildGraph: planRequest.buildGraph, buildRequestContext: planRequest.buildRequestContext, workspaceContext: planRequest.workspaceContext)
-        self.compilationCachingInfoByTarget = Self.computeCompilationCachingInfo(buildGraph: planRequest.buildGraph, provisioningInputs: planRequest.provisioningInputs, buildRequestContext: planRequest.buildRequestContext, workspaceContext: planRequest.workspaceContext, delegate: delegate)
+        self.compilationCachingInfoByTarget = Self.computeCompilationCachingInfo(buildGraph: planRequest.buildGraph, buildRequestContext: planRequest.buildRequestContext, workspaceContext: planRequest.workspaceContext, delegate: delegate)
         let directlyLinkedDependenciesByTarget: [ConfiguredTarget: OrderedSet<LinkedDependency>]
         (self.impartedBuildPropertiesByTarget, directlyLinkedDependenciesByTarget) = await Self.computeImpartedBuildProperties(planRequest: planRequest, getLinkageGraph: getLinkageGraph, delegate: delegate)
-        self.mergeableTargetsToMergingTargets = Self.computeMergeableLibraries(buildGraph: planRequest.buildGraph, provisioningInputs: planRequest.provisioningInputs, buildRequestContext: planRequest.buildRequestContext)
-        self.productPathsToProducingTargets = Self.computeProducingTargetsForProducts(buildGraph: planRequest.buildGraph, provisioningInputs: planRequest.provisioningInputs, buildRequestContext: planRequest.buildRequestContext)
-        self.targetGateNodes = Self.constructTargetGateNodes(buildGraph: planRequest.buildGraph, provisioningInputs: planRequest.provisioningInputs, buildRequestContext: planRequest.buildRequestContext, impartedBuildPropertiesByTarget: impartedBuildPropertiesByTarget, enableIndexBuildArena: planRequest.buildRequest.enableIndexBuildArena, nodeCreationDelegate: nodeCreationDelegate)
-        (self.hostedTargetsForTargets, self.hostTargetForTargets) = Self.computeHostingRelationships(buildGraph: planRequest.buildGraph, provisioningInputs: planRequest.provisioningInputs, buildRequestContext: planRequest.buildRequestContext, delegate: delegate)
-        self.duplicatedProductNames = Self.computeDuplicateProductNames(buildGraph: planRequest.buildGraph, provisioningInputs: planRequest.provisioningInputs, buildRequestContext: planRequest.buildRequestContext)
-        self.targetToProducingTargetForNearestEnclosingProduct = Self.computeTargetsProducingEnclosingProducts(buildGraph: planRequest.buildGraph, productPathsToProducingTargets: productPathsToProducingTargets, provisioningInputs: planRequest.provisioningInputs, buildRequestContext: planRequest.buildRequestContext)
-        self.swiftMacroImplementationDescriptorsByTarget = Self.computeSwiftMacroImplementationDescriptors(buildGraph: planRequest.buildGraph, provisioningInputs: planRequest.provisioningInputs, buildRequestContext: planRequest.buildRequestContext, delegate: delegate)
-        self.targetsRequiredToBuildForIndexing = Self.computeTargetsRequiredToBuildForIndexing(buildGraph: planRequest.buildGraph, provisioningInputs: planRequest.provisioningInputs, buildRequestContext: planRequest.buildRequestContext)
-        self.targetsWhichShouldBuildModulesDuringInstallAPI = Self.computeTargetsWhichShouldBuildModulesInInstallAPI(buildRequest: planRequest.buildRequest, buildGraph: planRequest.buildGraph, provisioningInputs: planRequest.provisioningInputs, buildRequestContext: planRequest.buildRequestContext)
+        self.mergeableTargetsToMergingTargets = Self.computeMergeableLibraries(buildGraph: planRequest.buildGraph, buildRequestContext: planRequest.buildRequestContext)
+        self.productPathsToProducingTargets = Self.computeProducingTargetsForProducts(buildGraph: planRequest.buildGraph, buildRequestContext: planRequest.buildRequestContext)
+
+        // Everything the final settings of each target depend on is known at this point. Construct them concurrently up front: they are needed below and during task planning, and constructing them one target at a time is a significant serial cost for large target graphs.
+        let impartedBuildPropertiesByTarget = self.impartedBuildPropertiesByTarget
+        let artifactBundlesByTarget = self.artifactBundlesByTarget
+        let compilationCachingInfoByTarget = self.compilationCachingInfoByTarget
+        let targetSettings: @Sendable (ConfiguredTarget) -> Settings = { configuredTarget in
+            Self.targetSettings(for: configuredTarget, planRequest: planRequest, impartedBuildPropertiesByTarget: impartedBuildPropertiesByTarget, artifactBundlesByTarget: artifactBundlesByTarget, compilationCachingInfoByTarget: compilationCachingInfoByTarget)
+        }
+        let allTargets = planRequest.buildGraph.allTargets
+        await TaskGroup<Void>.concurrentPerform(iterations: allTargets.count, maximumParallelism: 100) { i in
+            _ = targetSettings(allTargets[i])
+        }
+
+        self.targetGateNodes = Self.constructTargetGateNodes(buildGraph: planRequest.buildGraph, enableIndexBuildArena: planRequest.buildRequest.enableIndexBuildArena, targetSettings: targetSettings, nodeCreationDelegate: nodeCreationDelegate)
+        (self.hostedTargetsForTargets, self.hostTargetForTargets) = Self.computeHostingRelationships(buildGraph: planRequest.buildGraph, buildRequestContext: planRequest.buildRequestContext, delegate: delegate)
+        self.duplicatedProductNames = Self.computeDuplicateProductNames(buildGraph: planRequest.buildGraph, buildRequestContext: planRequest.buildRequestContext)
+        self.targetToProducingTargetForNearestEnclosingProduct = Self.computeTargetsProducingEnclosingProducts(buildGraph: planRequest.buildGraph, productPathsToProducingTargets: productPathsToProducingTargets, buildRequestContext: planRequest.buildRequestContext)
+        self.swiftMacroImplementationDescriptorsByTarget = Self.computeSwiftMacroImplementationDescriptors(buildGraph: planRequest.buildGraph, buildRequestContext: planRequest.buildRequestContext, delegate: delegate)
+        self.targetsRequiredToBuildForIndexing = Self.computeTargetsRequiredToBuildForIndexing(buildGraph: planRequest.buildGraph, buildRequestContext: planRequest.buildRequestContext)
+        self.targetsWhichShouldBuildModulesDuringInstallAPI = Self.computeTargetsWhichShouldBuildModulesInInstallAPI(buildRequest: planRequest.buildRequest, buildGraph: planRequest.buildGraph, buildRequestContext: planRequest.buildRequestContext)
 
         // Diagnostics reporting
         diagnoseInvalidDeploymentTargets(diagnosticDelegate: delegate)
         diagnoseSwiftPMUnsafeFlags(diagnosticDelegate: delegate)
-        Self.diagnoseValidArchsEnforcementStatus(buildGraph: planRequest.buildGraph, provisioningInputs: planRequest.provisioningInputs, buildRequestContext: planRequest.buildRequestContext, delegate: delegate)
+        Self.diagnoseValidArchsEnforcementStatus(buildGraph: planRequest.buildGraph, buildRequestContext: planRequest.buildRequestContext, delegate: delegate)
 
         if UserDefaults.enableDiagnosingDiamondProblemsWhenUsingPackages && !planRequest.buildRequest.enableIndexBuildArena {
             resolveDiamondProblemsInPackages(dependenciesByTarget: directlyLinkedDependenciesByTarget, diagnosticDelegate: delegate)
@@ -388,12 +403,12 @@ package final class GlobalProductPlan: GlobalTargetInfoProvider
     }
 
     /// Compute target hosting relationships. This information is used to correctly order postprocessing tasks, and to plan tasks needed by test bundle targets, like copying the testing frameworks.
-    private static func computeHostingRelationships(buildGraph: TargetBuildGraph, provisioningInputs: [ConfiguredTarget: ProvisioningTaskInputs], buildRequestContext: BuildRequestContext, delegate: any GlobalProductPlanDelegate) -> ([ConfiguredTarget: OrderedSet<ConfiguredTarget>], [ConfiguredTarget: ConfiguredTarget]) {
+    private static func computeHostingRelationships(buildGraph: TargetBuildGraph, buildRequestContext: BuildRequestContext, delegate: any GlobalProductPlanDelegate) -> ([ConfiguredTarget: OrderedSet<ConfiguredTarget>], [ConfiguredTarget: ConfiguredTarget]) {
         var targetsForProductPaths = [Path: ConfiguredTarget]()
         var targetsForTestHostPaths = [Path: OrderedSet<ConfiguredTarget>]()
 
         for configuredTarget in buildGraph.allTargets {
-            let settings = buildRequestContext.getCachedSettings(configuredTarget.parameters, target: configuredTarget.target, provisioningTaskInputs: provisioningInputs[configuredTarget])
+            let settings = buildRequestContext.getCachedSettings(configuredTarget.parameters, target: configuredTarget.target)
             let scope = settings.globalScope
             // Compute various interesting paths to the product for this target and save them for use below to match them with targets whose product they are hosting.
             for buildDirSetting in [BuiltinMacros.BUILT_PRODUCTS_DIR, BuiltinMacros.TARGET_BUILD_DIR] {
@@ -444,11 +459,11 @@ package final class GlobalProductPlan: GlobalTargetInfoProvider
     }
 
     /// Find duplicated target names across the build graph which force us to be more conservative in applying some build performance optimizations.
-    private static func computeDuplicateProductNames(buildGraph: TargetBuildGraph, provisioningInputs: [ConfiguredTarget: ProvisioningTaskInputs], buildRequestContext: BuildRequestContext) -> Set<String> {
+    private static func computeDuplicateProductNames(buildGraph: TargetBuildGraph, buildRequestContext: BuildRequestContext) -> Set<String> {
         var productNames: Set<String> = []
         var duplicatedNames: Set<String> = []
         for configuredTarget in buildGraph.allTargets {
-            let settings = buildRequestContext.getCachedSettings(configuredTarget.parameters, target: configuredTarget.target, provisioningTaskInputs: provisioningInputs[configuredTarget])
+            let settings = buildRequestContext.getCachedSettings(configuredTarget.parameters, target: configuredTarget.target)
             let targetProductName = settings.globalScope.evaluate(BuiltinMacros.PRODUCT_NAME)
             if productNames.contains(targetProductName) {
                 duplicatedNames.insert(targetProductName)
@@ -460,11 +475,11 @@ package final class GlobalProductPlan: GlobalTargetInfoProvider
     }
 
     /// Track targets whose products enclose the products of other targets. This is used to correctly order codesigning and disable certain build performance optimizations.
-    private static func computeTargetsProducingEnclosingProducts(buildGraph: TargetBuildGraph, productPathsToProducingTargets: [Path: ConfiguredTarget], provisioningInputs: [ConfiguredTarget: ProvisioningTaskInputs], buildRequestContext: BuildRequestContext) -> [ConfiguredTarget: ConfiguredTarget] {
+    private static func computeTargetsProducingEnclosingProducts(buildGraph: TargetBuildGraph, productPathsToProducingTargets: [Path: ConfiguredTarget], buildRequestContext: BuildRequestContext) -> [ConfiguredTarget: ConfiguredTarget] {
         // Record targets with nested build directories.
         var targetToProducingTargetForNearestEnclosingProduct: [ConfiguredTarget: ConfiguredTarget] = [:]
         for configuredTarget in buildGraph.allTargets {
-            let settings = buildRequestContext.getCachedSettings(configuredTarget.parameters, target: configuredTarget.target, provisioningTaskInputs: provisioningInputs[configuredTarget])
+            let settings = buildRequestContext.getCachedSettings(configuredTarget.parameters, target: configuredTarget.target)
             var dir = settings.globalScope.evaluate(BuiltinMacros.TARGET_BUILD_DIR).normalize()
             while !dir.isRoot && !dir.isEmpty {
                 if let enclosingTarget = productPathsToProducingTargets[dir] {
@@ -478,12 +493,12 @@ package final class GlobalProductPlan: GlobalTargetInfoProvider
     }
 
     // Compute the description of Swift macro implemenbtations required by targets in the build graph.
-    private static func computeSwiftMacroImplementationDescriptors(buildGraph: TargetBuildGraph, provisioningInputs: [ConfiguredTarget: ProvisioningTaskInputs], buildRequestContext: BuildRequestContext, delegate: any GlobalProductPlanDelegate) -> [ConfiguredTarget: Set<SwiftMacroImplementationDescriptor>] {
+    private static func computeSwiftMacroImplementationDescriptors(buildGraph: TargetBuildGraph, buildRequestContext: BuildRequestContext, delegate: any GlobalProductPlanDelegate) -> [ConfiguredTarget: Set<SwiftMacroImplementationDescriptor>] {
         var swiftMacroImplementationDescriptorsByTarget: [ConfiguredTarget: Set<SwiftMacroImplementationDescriptor>] = [:]
         // Consider the targets in topological order, collecting information about host tool usage.
         for configuredTarget in buildGraph.allTargets {
             // If this target loads binary macros, add a descriptor for this target
-            let settings = buildRequestContext.getCachedSettings(configuredTarget.parameters, target: configuredTarget.target, provisioningTaskInputs: provisioningInputs[configuredTarget])
+            let settings = buildRequestContext.getCachedSettings(configuredTarget.parameters, target: configuredTarget.target)
             let macros = settings.globalScope.evaluate(BuiltinMacros.SWIFT_LOAD_BINARY_MACROS)
             if !macros.isEmpty {
                 for macro in macros {
@@ -499,7 +514,7 @@ package final class GlobalProductPlan: GlobalTargetInfoProvider
                 // Add any macro implementation targets of the dependency to the dependent. The dependency is guaranteed to have its descriptors (if any) populated because the targets are being processed in topological order.
                 swiftMacroImplementationDescriptorsByTarget[configuredTarget, default: []].formUnion(swiftMacroImplementationDescriptorsByTarget[dependency, default: []])
                 // If the dependency vends a macro, add a descriptor for this target.
-                let dependencySettings = buildRequestContext.getCachedSettings(dependency.parameters, target: dependency.target, provisioningTaskInputs: provisioningInputs[dependency])
+                let dependencySettings = buildRequestContext.getCachedSettings(dependency.parameters, target: dependency.target)
                 let declaringModules = dependencySettings.globalScope.evaluate(BuiltinMacros.SWIFT_IMPLEMENTS_MACROS_FOR_MODULE_NAMES)
                 if !declaringModules.isEmpty {
                     swiftMacroImplementationDescriptorsByTarget[configuredTarget, default: []].insert(.init(declaringModuleNames: declaringModules, path: dependencySettings.globalScope.evaluate(BuiltinMacros.TARGET_BUILD_DIR).join(dependencySettings.globalScope.evaluate(BuiltinMacros.EXECUTABLE_PATH)).normalize()))
@@ -510,13 +525,13 @@ package final class GlobalProductPlan: GlobalTargetInfoProvider
     }
 
     /// Determine which targets in the build are required to correctly prepare indexing functionality (e.g. because they're host tools which produce sources contributing to a module).
-    private static func computeTargetsRequiredToBuildForIndexing(buildGraph: TargetBuildGraph, provisioningInputs: [ConfiguredTarget: ProvisioningTaskInputs], buildRequestContext: BuildRequestContext) -> Set<ConfiguredTarget> {
+    private static func computeTargetsRequiredToBuildForIndexing(buildGraph: TargetBuildGraph, buildRequestContext: BuildRequestContext) -> Set<ConfiguredTarget> {
         // Collect information about tools produced by the build which may be run by script phases or custom tasks (including those derived from package build tool plugins.
         // Consider the targets in topological order
         var targetsRequiredToBuildForIndexing: Set<ConfiguredTarget> = []
         var targetsByCommandLineToolProductPath: [Path: ConfiguredTarget] = [:]
         for configuredTarget in buildGraph.allTargets {
-            let targetSettings = buildRequestContext.getCachedSettings(configuredTarget.parameters, target: configuredTarget.target, provisioningTaskInputs: provisioningInputs[configuredTarget])
+            let targetSettings = buildRequestContext.getCachedSettings(configuredTarget.parameters, target: configuredTarget.target)
             // If this target is a host tool, it and its dependencies must build as part of prepare-for-indexing.
             if targetSettings.productType?.conformsTo(identifier: "com.apple.product-type.tool.host-build") == true {
                 targetsRequiredToBuildForIndexing.insert(configuredTarget)
@@ -561,12 +576,12 @@ package final class GlobalProductPlan: GlobalTargetInfoProvider
     }
 
     /// Determine which targets in the build graph should build modules during installAPI.
-    private static func computeTargetsWhichShouldBuildModulesInInstallAPI(buildRequest: BuildRequest, buildGraph: TargetBuildGraph, provisioningInputs: [ConfiguredTarget: ProvisioningTaskInputs], buildRequestContext: BuildRequestContext) -> Set<ConfiguredTarget> {
+    private static func computeTargetsWhichShouldBuildModulesInInstallAPI(buildRequest: BuildRequest, buildGraph: TargetBuildGraph, buildRequestContext: BuildRequestContext) -> Set<ConfiguredTarget> {
         if buildRequest.parameters.action == .installAPI {
             var targetsWhichShouldEmitModulesDuringInstallAPI: Set<ConfiguredTarget> = []
             // Consider all targets in topological order, visiting dependents before dependencies to ensure all transitive dependencies of a target which emits a module also emit modules.
             for configuredTarget in buildGraph.allTargets.reversed() {
-                let settings = buildRequestContext.getCachedSettings(configuredTarget.parameters, target: configuredTarget.target, provisioningTaskInputs: provisioningInputs[configuredTarget])
+                let settings = buildRequestContext.getCachedSettings(configuredTarget.parameters, target: configuredTarget.target)
                 // If this target will emit a TBD during installAPI, it must emit a module
                 if settings.globalScope.evaluate(BuiltinMacros.SUPPORTS_TEXT_BASED_API) && settings.allowInstallAPIForTargetsSkippedInInstall(in: settings.globalScope) && settings.productType?.supportsInstallAPI == true {
                     targetsWhichShouldEmitModulesDuringInstallAPI.insert(configuredTarget)
@@ -585,7 +600,7 @@ package final class GlobalProductPlan: GlobalTargetInfoProvider
     }
 
     /// Compute artifactbundle metadata for each target in the build graph.
-    private static func computeArtifactBundleInfo(buildGraph: TargetBuildGraph, provisioningInputs: [ConfiguredTarget: ProvisioningTaskInputs], buildRequest: BuildRequest, buildRequestContext: BuildRequestContext, workspaceContext: WorkspaceContext, getLinkageGraph: @Sendable () async throws -> TargetLinkageGraph, metadataCache: Registry<Path, ArtifactBundleMetadata>, delegate: any GlobalProductPlanDelegate) async -> [ConfiguredTarget: [ArtifactBundleInfo]] {
+    private static func computeArtifactBundleInfo(buildGraph: TargetBuildGraph, buildRequest: BuildRequest, buildRequestContext: BuildRequestContext, workspaceContext: WorkspaceContext, getLinkageGraph: @Sendable () async throws -> TargetLinkageGraph, metadataCache: Registry<Path, ArtifactBundleMetadata>, delegate: any GlobalProductPlanDelegate) async -> [ConfiguredTarget: [ArtifactBundleInfo]] {
         var artifactBundlesInfoByTarget: [ConfiguredTarget: Set<ArtifactBundleInfo>] = [:]
 
         // Process targets in topological order
@@ -598,7 +613,7 @@ package final class GlobalProductPlan: GlobalTargetInfoProvider
             } else {
                 continue
             }
-            let settings = buildRequestContext.getCachedSettings(configuredTarget.parameters, target: configuredTarget.target, provisioningTaskInputs: provisioningInputs[configuredTarget])
+            let settings = buildRequestContext.getCachedSettings(configuredTarget.parameters, target: configuredTarget.target)
             let scope = settings.globalScope
             let specLookupContext = SpecLookupCtxt(specRegistry: workspaceContext.core.specRegistry, platform: settings.platform)
             guard let artifactBundleFileType = specLookupContext.lookupFileType(identifier: "wrapper.artifactbundle") else {
@@ -653,11 +668,11 @@ package final class GlobalProductPlan: GlobalTargetInfoProvider
         }
     }
 
-    private static func computeCompilationCachingInfo(buildGraph: TargetBuildGraph, provisioningInputs: [ConfiguredTarget: ProvisioningTaskInputs], buildRequestContext: BuildRequestContext, workspaceContext: WorkspaceContext, delegate: any GlobalProductPlanDelegate) -> [ConfiguredTarget: CompilationCachingInfo] {
+    private static func computeCompilationCachingInfo(buildGraph: TargetBuildGraph, buildRequestContext: BuildRequestContext, workspaceContext: WorkspaceContext, delegate: any GlobalProductPlanDelegate) -> [ConfiguredTarget: CompilationCachingInfo] {
         var infoByTarget: [ConfiguredTarget: CompilationCachingInfo] = [:]
 
         for configuredTarget in buildGraph.allTargets.reversed() {
-            let settings = buildRequestContext.getCachedSettings(configuredTarget.parameters, target: configuredTarget.target, provisioningTaskInputs: provisioningInputs[configuredTarget])
+            let settings = buildRequestContext.getCachedSettings(configuredTarget.parameters, target: configuredTarget.target)
             let scope = settings.globalScope
             let imposed = infoByTarget[configuredTarget] ?? .none
 
@@ -895,10 +910,10 @@ package final class GlobalProductPlan: GlobalTargetInfoProvider
     }
 
     /// Determine which target produced each product in the build.
-    private static func computeProducingTargetsForProducts(buildGraph: TargetBuildGraph, provisioningInputs: [ConfiguredTarget: ProvisioningTaskInputs], buildRequestContext: BuildRequestContext) -> [Path: ConfiguredTarget] {
+    private static func computeProducingTargetsForProducts(buildGraph: TargetBuildGraph, buildRequestContext: BuildRequestContext) -> [Path: ConfiguredTarget] {
         var productPathsToProducingTargets = [Path: ConfiguredTarget]()
         for configuredTarget in buildGraph.allTargets {
-            let settings = buildRequestContext.getCachedSettings(configuredTarget.parameters, target: configuredTarget.target, provisioningTaskInputs: provisioningInputs[configuredTarget])
+            let settings = buildRequestContext.getCachedSettings(configuredTarget.parameters, target: configuredTarget.target)
 
             // Record the target's products using both TARGET_BUILD_DIR and BUILT_PRODUCTS_DIR.
             if let standardTarget = configuredTarget.target as? SWBCore.StandardTarget {
@@ -910,7 +925,7 @@ package final class GlobalProductPlan: GlobalTargetInfoProvider
     }
 
     /// Construct the semantic gate nodes used to order work across targets.
-    private static func constructTargetGateNodes(buildGraph: TargetBuildGraph, provisioningInputs: [ConfiguredTarget: ProvisioningTaskInputs], buildRequestContext: BuildRequestContext, impartedBuildPropertiesByTarget: [ConfiguredTarget:[SWBCore.ImpartedBuildProperties]], enableIndexBuildArena: Bool, nodeCreationDelegate: (any TaskPlanningNodeCreationDelegate)?) -> [ConfiguredTarget: TargetGateNodes] {
+    private static func constructTargetGateNodes(buildGraph: TargetBuildGraph, enableIndexBuildArena: Bool, targetSettings: (ConfiguredTarget) -> Settings, nodeCreationDelegate: (any TaskPlanningNodeCreationDelegate)?) -> [ConfiguredTarget: TargetGateNodes] {
         var targetGateNodes = [ConfiguredTarget: TargetGateNodes]()
         for configuredTarget in buildGraph.allTargets {
             // If we have a delegate to do so, then create virtual nodes for the target used to order this target's tasks with respect to other target's tasks - both fundamental target ordering, and orderings for eager compilation.
@@ -930,8 +945,7 @@ package final class GlobalProductPlan: GlobalTargetInfoProvider
                 var casSandboxDependenciesNode: PlannedPathNode?
                 var casSandboxObjCOutputsNode: PlannedPathNode?
                 if configuredTarget.target.type == .standard {
-                    let settings = buildRequestContext.getCachedSettings(configuredTarget.parameters, target: configuredTarget.target, impartedBuildProperties: impartedBuildPropertiesByTarget[configuredTarget])
-                    let scope = settings.globalScope
+                    let scope = targetSettings(configuredTarget).globalScope
                     if scope.evaluate(BuiltinMacros.SWIFT_ENABLE_CAS_SANDBOX) {
                         casSandboxOutputsNode = nodeCreationDelegate.createNode(absolutePath: scope.evaluate(BuiltinMacros.TARGET_TEMP_DIR).join("casfs-outputs.json"))
                         casSandboxDependenciesNode = nodeCreationDelegate.createNode(absolutePath: scope.evaluate(BuiltinMacros.TARGET_TEMP_DIR).join("casfs-deps.json"))
@@ -942,8 +956,7 @@ package final class GlobalProductPlan: GlobalTargetInfoProvider
                 var preparedForIndexPreCompilationNode: (any PlannedNode)?
                 var preparedForIndexModuleContentNode: (any PlannedNode)?
                 if enableIndexBuildArena, configuredTarget.target.type == .standard {
-                    let settings = buildRequestContext.getCachedSettings(configuredTarget.parameters, target: configuredTarget.target, impartedBuildProperties: impartedBuildPropertiesByTarget[configuredTarget])
-                    let scope = settings.globalScope
+                    let scope = targetSettings(configuredTarget).globalScope
                     preparedForIndexPreCompilationNode = nodeCreationDelegate.createNode(absolutePath: Path(scope.evaluate(BuiltinMacros.INDEX_PREPARED_TARGET_MARKER_PATH)))
                     preparedForIndexModuleContentNode = nodeCreationDelegate.createNode(absolutePath: Path(scope.evaluate(BuiltinMacros.INDEX_PREPARED_MODULE_CONTENT_MARKER_PATH)))
                 }
@@ -958,15 +971,15 @@ package final class GlobalProductPlan: GlobalTargetInfoProvider
     }
 
     /// Determine which mergeable libraries will be merged into their dependents.
-    private static func computeMergeableLibraries(buildGraph: TargetBuildGraph, provisioningInputs: [ConfiguredTarget: ProvisioningTaskInputs], buildRequestContext: BuildRequestContext) -> [ConfiguredTarget: Set<ConfiguredTarget>] {
+    private static func computeMergeableLibraries(buildGraph: TargetBuildGraph, buildRequestContext: BuildRequestContext) -> [ConfiguredTarget: Set<ConfiguredTarget>] {
         var mergeableTargetsToMergingTargets = [ConfiguredTarget: Set<ConfiguredTarget>]()
         for configuredTarget in buildGraph.allTargets {
-            let settings = buildRequestContext.getCachedSettings(configuredTarget.parameters, target: configuredTarget.target, provisioningTaskInputs: provisioningInputs[configuredTarget])
+            let settings = buildRequestContext.getCachedSettings(configuredTarget.parameters, target: configuredTarget.target)
             let scope = settings.globalScope
             // If this target is a merged binary target, then record its dependencies which are being built as mergeable libraries.
             if scope.evaluate(BuiltinMacros.MERGE_LINKED_LIBRARIES) {
                 for dependency in buildGraph.dependencies(of: configuredTarget) {
-                    let settings = buildRequestContext.getCachedSettings(dependency.parameters, target: dependency.target, provisioningTaskInputs: provisioningInputs[dependency])
+                    let settings = buildRequestContext.getCachedSettings(dependency.parameters, target: dependency.target)
                     let scope = settings.globalScope
                     if scope.evaluate(BuiltinMacros.MERGEABLE_LIBRARY) {
                         mergeableTargetsToMergingTargets[dependency, default: Set<ConfiguredTarget>()].insert(configuredTarget)
@@ -1045,10 +1058,10 @@ package final class GlobalProductPlan: GlobalTargetInfoProvider
         }
     }
 
-    private static func diagnoseValidArchsEnforcementStatus(buildGraph: TargetBuildGraph, provisioningInputs: [ConfiguredTarget: ProvisioningTaskInputs], buildRequestContext: BuildRequestContext, delegate: any GlobalProductPlanDelegate) {
+    private static func diagnoseValidArchsEnforcementStatus(buildGraph: TargetBuildGraph, buildRequestContext: BuildRequestContext, delegate: any GlobalProductPlanDelegate) {
         var shouldEmitValidArchsEnforcementNote = false
         for configuredTarget in buildGraph.allTargets {
-            let settings = buildRequestContext.getCachedSettings(configuredTarget.parameters, target: configuredTarget.target, provisioningTaskInputs: provisioningInputs[configuredTarget])
+            let settings = buildRequestContext.getCachedSettings(configuredTarget.parameters, target: configuredTarget.target)
             let scope = settings.globalScope
 
             if !scope.evaluate(BuiltinMacros.ENFORCE_VALID_ARCHS) {
@@ -1380,6 +1393,10 @@ package final class GlobalProductPlan: GlobalTargetInfoProvider
 
     /// Get the settings to use for a particular configured target.
     package func getTargetSettings(_ configuredTarget: ConfiguredTarget) -> Settings {
+        Self.targetSettings(for: configuredTarget, planRequest: planRequest, impartedBuildPropertiesByTarget: impartedBuildPropertiesByTarget, artifactBundlesByTarget: artifactBundlesByTarget, compilationCachingInfoByTarget: compilationCachingInfoByTarget)
+    }
+
+    private static func targetSettings(for configuredTarget: ConfiguredTarget, planRequest: BuildPlanRequest, impartedBuildPropertiesByTarget: [ConfiguredTarget: [SWBCore.ImpartedBuildProperties]], artifactBundlesByTarget: [ConfiguredTarget: [ArtifactBundleInfo]], compilationCachingInfoByTarget: [ConfiguredTarget: CompilationCachingInfo]) -> Settings {
         // FIXME: Reevaluate whether or not we should cache all of the things we compute here in the workspace context, that may lead to more memory use than it is worth.
         let provisioningTaskInputs: ProvisioningTaskInputs? = planRequest.buildRequest.enableIndexBuildArena ? nil : planRequest.provisioningInputs(for: configuredTarget)
         return planRequest.buildRequestContext.getCachedSettings(configuredTarget.parameters, target: configuredTarget.target, provisioningTaskInputs: provisioningTaskInputs, impartedBuildProperties: impartedBuildPropertiesByTarget[configuredTarget], artifactBundleInfo: artifactBundlesByTarget[configuredTarget], compilationCachingInfo: compilationCachingInfoByTarget[configuredTarget])
@@ -1693,35 +1710,6 @@ package final class GlobalProductPlan: GlobalTargetInfoProvider
         }
 
         return (false, "")
-    }
-}
-
-// Wraps a `GlobalProductPlanDelegate` so that it can be used as a `TargetDependencyResolverDelegate`.
-private class WrappingDelegate: TargetDependencyResolverDelegate {
-    private let delegate: any GlobalProductPlanDelegate
-
-    fileprivate init(delegate: any GlobalProductPlanDelegate) {
-        self.delegate = delegate
-    }
-
-    package var cancelled: Bool {
-        return delegate.cancelled
-    }
-
-    func diagnosticsEngine(for target: ConfiguredTarget?) -> DiagnosticProducingDelegateProtocolPrivate<DiagnosticsEngine> {
-        return delegate.diagnosticsEngine(for: target)
-    }
-
-    package func emit(_ diagnostic: Diagnostic) {
-        diagnosticsEngine.emit(diagnostic)
-    }
-
-    package func updateProgress(statusMessage: String, showInLog: Bool) {
-        delegate.updateProgress(statusMessage: statusMessage, showInLog: showInLog)
-    }
-
-    package var diagnosticContext: DiagnosticContextData {
-        return delegate.diagnosticContext
     }
 }
 

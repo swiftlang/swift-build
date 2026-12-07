@@ -70,7 +70,15 @@ package final class PlanningOperation: Sendable {
         }
 
         let graph = await delegate.withActivity(ruleInfo: "ComputeTargetDependencyGraph", executionDescription: "Compute target dependency graph", signature: "compute_target_graph", target: nil, parentActivity: nil) { activity in
-            let graph = await TargetBuildGraph(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: ActivityReportingForwardingDelegate(operation: self, activity: activity, signature: "compute_target_graph"))
+            let graph = await TargetBuildGraph(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext)
+
+            for entry in graph.diagnostics {
+                if let target = entry.target {
+                    delegate.emit(.overrideTarget(target), entry.diagnostic)
+                } else {
+                    delegate.emit(diagnostic: entry.diagnostic, for: activity, signature: "compute_target_graph")
+                }
+            }
 
             delegate.emit(diagnostic: graph.targetBuildOrderDiagnostic, for: activity, signature: "compute_target_graph")
 
@@ -376,66 +384,11 @@ package final class PlanningOperation: Sendable {
     }
 }
 
-extension PlanningOperation: TargetDependencyResolverDelegate {
-    package func diagnosticsEngine(for target: ConfiguredTarget?) -> DiagnosticProducingDelegateProtocolPrivate<DiagnosticsEngine> {
-        return delegate.diagnosticsEngine(for: target)
-    }
-
-    package func emit(_ diagnostic: Diagnostic) {
-        delegate.emit(diagnostic)
-    }
-
-    package func updateProgress(statusMessage: String, showInLog: Bool) {
-        delegate.updateProgress(statusMessage: statusMessage, showInLog: showInLog)
-    }
-
-    package var diagnosticContext: DiagnosticContextData {
-        return DiagnosticContextData(target: nil)
-    }
-}
-
 
 extension ProvisioningTaskInputsSourceData
 {
     init(configurationName: String, sourceData: ProvisioningSourceData, provisioningProfileSupport: ProvisioningProfileSupport, provisioningProfileSpecifier: String, provisioningProfileUUID: String, bundleIdentifier: String, productTypeEntitlements: PropertyListItem, productTypeIdentifier: String, projectEntitlementsFile: String?, projectEntitlements: PropertyListItem?, signingCertificateIdentifier: String, signingRequiresTeam: Bool, teamID: String?, sdkRoot: String, sdkVariant: String?, supportsEntitlements: Bool, wantsBaseEntitlementInjection: Bool, entitlementsDestination: String, localSigningStyle: String, enableCloudSigning: Bool)
     {
         self.init(configurationName: configurationName, provisioningProfileSupport: provisioningProfileSupport, provisioningProfileSpecifier: provisioningProfileSpecifier, provisioningProfileUUID: provisioningProfileUUID, provisioningStyle: sourceData.provisioningStyle, teamID: teamID, bundleIdentifier: bundleIdentifier, productTypeEntitlements: productTypeEntitlements, productTypeIdentifier: productTypeIdentifier, projectEntitlementsFile: projectEntitlementsFile, projectEntitlements: projectEntitlements, signingCertificateIdentifier: signingCertificateIdentifier, signingRequiresTeam: signingRequiresTeam, sdkRoot: sdkRoot, sdkVariant: sdkVariant, supportsEntitlements: supportsEntitlements, wantsBaseEntitlementInjection: wantsBaseEntitlementInjection, entitlementsDestination: entitlementsDestination, localSigningStyle: localSigningStyle, enableCloudSigning: enableCloudSigning)
-    }
-}
-
-/// A delegate to inject diagnostics for an activity into the activity itself instead of as global diagnostics
-fileprivate final class ActivityReportingForwardingDelegate: TargetDependencyResolverDelegate {
-    let operation: PlanningOperation
-    let activity: ActivityID
-    let signature: ByteString
-
-    init(operation: PlanningOperation, activity: ActivityID, signature: ByteString) {
-        self.operation = operation
-        self.activity = activity
-        self.signature = signature
-    }
-
-    var delegate: any PlanningOperationDelegate {
-        operation.delegate
-    }
-
-    func updateProgress(statusMessage: String, showInLog: Bool) {
-        delegate.updateProgress(statusMessage: statusMessage, showInLog: showInLog)
-    }
-
-    var diagnosticContext: SWBCore.DiagnosticContextData {
-        delegate.diagnosticContext
-    }
-
-    func diagnosticsEngine(for target: SWBCore.ConfiguredTarget?) -> SWBCore.DiagnosticProducingDelegateProtocolPrivate<SWBUtil.DiagnosticsEngine> {
-        delegate.diagnosticsEngine(for: target)
-    }
-
-    func emit(_ context: TargetDiagnosticContext, _ diagnostic: Diagnostic) {
-        if case .default = context {
-            delegate.emit(diagnostic: diagnostic, for: activity, signature: signature)
-        } else {
-            delegate.emit(context, diagnostic)
-        }
     }
 }

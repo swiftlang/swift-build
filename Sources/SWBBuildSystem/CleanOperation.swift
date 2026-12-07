@@ -24,7 +24,7 @@ package import struct Foundation.URL
 package import struct Foundation.UUID
 import SWBMacro
 
-package final class CleanOperation: BuildSystemOperation, TargetDependencyResolverDelegate {
+package final class CleanOperation: BuildSystemOperation, TargetDiagnosticProducingDelegate {
     package struct Content: OptionSet {
         package init() {
             self.rawValue = 0
@@ -45,7 +45,7 @@ package final class CleanOperation: BuildSystemOperation, TargetDependencyResolv
     }
 
     package func diagnosticsEngine(for target: ConfiguredTarget?) -> DiagnosticProducingDelegateProtocolPrivate<DiagnosticsEngine> {
-        return dependencyResolverDelegate?.diagnosticsEngine(for: target) ?? .init(_diagnosticsEngine)
+        return diagnosticsDelegate?.diagnosticsEngine(for: target) ?? .init(_diagnosticsEngine)
     }
 
     package let cachedBuildSystems: any BuildSystemCache
@@ -54,7 +54,7 @@ package final class CleanOperation: BuildSystemOperation, TargetDependencyResolv
     private let buildRequest: BuildRequest
     private let buildRequestContext: BuildRequestContext
     private let delegate: any BuildOperationDelegate
-    private let dependencyResolverDelegate: (any TargetDependencyResolverDelegate)?
+    private let diagnosticsDelegate: (any TargetDiagnosticProducingDelegate)?
     private let _diagnosticsEngine = DiagnosticsEngine()
     private let style: BuildLocationStyle
     private let contentToClean: Content
@@ -64,11 +64,11 @@ package final class CleanOperation: BuildSystemOperation, TargetDependencyResolv
     private var wasCancellationRequested = false
     package let uuid: UUID
 
-    package init(buildRequest: BuildRequest, buildRequestContext: BuildRequestContext, workspaceContext: WorkspaceContext, style: BuildLocationStyle, contentToClean: Content = .buildFolders, delegate: any BuildOperationDelegate, cachedBuildSystems: any BuildSystemCache, dependencyResolverDelegate: (any TargetDependencyResolverDelegate)? = nil) {
+    package init(buildRequest: BuildRequest, buildRequestContext: BuildRequestContext, workspaceContext: WorkspaceContext, style: BuildLocationStyle, contentToClean: Content = .buildFolders, delegate: any BuildOperationDelegate, cachedBuildSystems: any BuildSystemCache, diagnosticsDelegate: (any TargetDiagnosticProducingDelegate)? = nil) {
         self.buildRequest = buildRequest
         self.buildRequestContext = buildRequestContext
         self.delegate = delegate
-        self.dependencyResolverDelegate = dependencyResolverDelegate
+        self.diagnosticsDelegate = diagnosticsDelegate
         self.style = style
         self.contentToClean = contentToClean
         self.uuid = UUID()
@@ -99,7 +99,8 @@ package final class CleanOperation: BuildSystemOperation, TargetDependencyResolv
         // Make sure potentially cached build systems are cleared, so that their database is closed.
         cachedBuildSystems.clearCachedBuildSystem(for: buildDataDirectory)
 
-        let buildGraph = await TargetBuildGraph(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: self)
+        let buildGraph = await TargetBuildGraph(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext)
+        buildGraph.emitDiagnostics(to: self)
 
         // If there were any errors while constructing the build graph, we will stop cleaning.
         if hadErrors {
@@ -166,11 +167,7 @@ package final class CleanOperation: BuildSystemOperation, TargetDependencyResolv
         if diagnostic.behavior == .error {
             hadErrors = true
         }
-        dependencyResolverDelegate?.emit(diagnostic)
-    }
-
-    package func updateProgress(statusMessage: String, showInLog: Bool) {
-        dependencyResolverDelegate?.updateProgress(statusMessage: statusMessage, showInLog: showInLog)
+        diagnosticsDelegate?.emit(diagnostic)
     }
 
     package var request: BuildRequest {

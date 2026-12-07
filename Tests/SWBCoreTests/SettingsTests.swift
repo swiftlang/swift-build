@@ -1117,7 +1117,7 @@ import SWBTestSupport
         // due to the registration of temporary SDKs in this test case.
         let core = try await Self.makeCore(simulatedInferiorProductsPath: simulatedInferiorProductsPath())
 
-        let macosx = try #require(core.platformRegistry.lookup(name: "macosx"), "could not load macosx platform")
+        _ = try #require(core.platformRegistry.lookup(name: "macosx"), "could not load macosx platform")
 
         // Construct the test project.
         let testWorkspace = TestWorkspace("Workspace",
@@ -1136,8 +1136,6 @@ import SWBTestSupport
                                                                                       ),
                                                                  ])
                                           ])
-        let context = try await contextForTestData(testWorkspace, core: core)
-        let buildRequestContext = BuildRequestContext(workspaceContext: context)
 
         // Create multiple SDKs
         try await withTemporaryDirectory { sdksDirPath in
@@ -1177,37 +1175,12 @@ import SWBTestSupport
                 ])
             }
 
-            final class TestDataDelegate : SDKRegistryDelegate {
-                let namespace: MacroNamespace
-                let pluginManager: any PluginManager
-                private let _diagnosticsEngine = DiagnosticsEngine()
-                init(_ namespace: MacroNamespace, pluginManager: any PluginManager) {
-                    self.namespace = namespace
-                    self.pluginManager = pluginManager
-                }
-                var diagnosticsEngine: DiagnosticProducingDelegateProtocolPrivate<DiagnosticsEngine> {
-                    .init(_diagnosticsEngine)
-                }
-                var warnings: [(String, String)] {
-                    return _diagnosticsEngine.diagnostics.pathMessageTuples(.warning)
-                }
-                var errors: [(String, String)] {
-                    return _diagnosticsEngine.diagnostics.pathMessageTuples(.error)
-                }
-                var platformRegistry: PlatformRegistry? {
-                    nil
-                }
+            // Make the SDKs available through the workspace's overriding SDKs directory.
+            let context = try await contextForTestData(testWorkspace, core: core, environment: ["XCODE_OVERRIDING_SDKS_DIRECTORY": sdksDirPath.str])
+            let buildRequestContext = BuildRequestContext(workspaceContext: context)
+            for name in ["macosx11.1.2", "macosx10.15.4", "watchos8.1.2"] {
+                #expect(try context.sdkRegistry.lookup(name, activeRunDestination: nil) != nil, "could not find SDK '\(name)'")
             }
-
-            // Need to make sure we use a consistent namespace here because the macro table expects the same namespace
-            let delegate = TestDataDelegate(context.workspace.userNamespace, pluginManager: try await getCore().pluginManager)
-            let sdkRegistry = SDKRegistry(delegate: delegate, searchPaths: [(sdksDirPath, macosx)], type: .builtin, hostOperatingSystem: try await getCore().hostOperatingSystem)
-
-            // Needed as otherwise the extendedInfo isn't loaded and the DefaultSettingsTable! unwrap fails
-            sdkRegistry.loadExtendedInfo(context.workspace.userNamespace)
-
-            #expect(delegate.errors.map { "\($0): \($1)" } == [])
-            #expect(delegate.warnings.map { "\($0): \($1)" } == [])
 
             let testProject = context.workspace.projects[0]
             let testTarget = testProject.targets[0]
@@ -1215,7 +1188,7 @@ import SWBTestSupport
             // Check the values for modern macOS (v11+)
             do {
                 let parameters = BuildParameters(action: .build, configuration: "Debug", activeRunDestination: .macOS, overrides: ["SDKROOT": "macosx11.1.2"])
-                let settings = Settings(workspaceContext: context, buildRequestContext: buildRequestContext, parameters: parameters, project: testProject, target: testTarget, sdkRegistry: sdkRegistry)
+                let settings = Settings(workspaceContext: context, buildRequestContext: buildRequestContext, parameters: parameters, project: testProject, target: testTarget)
 
                 #expect(settings.tableForTesting.lookupMacro(BuiltinMacros.SDK_VERSION_MAJOR)?.expression.stringRep == "110000")
                 #expect(settings.tableForTesting.lookupMacro(BuiltinMacros.SDK_VERSION_MINOR)?.expression.stringRep == "110100")
@@ -1225,7 +1198,7 @@ import SWBTestSupport
             // Check the values for legacy macOS (v10.x)
             do {
                 let parameters = BuildParameters(action: .build, configuration: "Debug", activeRunDestination: .macOS, overrides: ["SDKROOT": "macosx10.15.4"])
-                let settings = Settings(workspaceContext: context, buildRequestContext: buildRequestContext, parameters: parameters, project: testProject, target: testTarget, sdkRegistry: sdkRegistry)
+                let settings = Settings(workspaceContext: context, buildRequestContext: buildRequestContext, parameters: parameters, project: testProject, target: testTarget)
 
                 #expect(settings.tableForTesting.lookupMacro(BuiltinMacros.SDK_VERSION_MAJOR)?.expression.stringRep == "101500")
                 #expect(settings.tableForTesting.lookupMacro(BuiltinMacros.SDK_VERSION_MINOR)?.expression.stringRep == "1504")
@@ -1235,7 +1208,7 @@ import SWBTestSupport
             // Check the values for non-macOS platforms, demonstrating that the SDK_VERSION_* family of macros _don't_ include a leading zero for major versions < 10.
             do {
                 let parameters = BuildParameters(action: .build, configuration: "Debug", activeRunDestination: .watchOS, overrides: ["SDKROOT": "watchos8.1.2"])
-                let settings = Settings(workspaceContext: context, buildRequestContext: buildRequestContext, parameters: parameters, project: testProject, target: testTarget, sdkRegistry: sdkRegistry)
+                let settings = Settings(workspaceContext: context, buildRequestContext: buildRequestContext, parameters: parameters, project: testProject, target: testTarget)
 
                 #expect(settings.tableForTesting.lookupMacro(BuiltinMacros.SDK_VERSION_MAJOR)?.expression.stringRep == "80000")
                 #expect(settings.tableForTesting.lookupMacro(BuiltinMacros.SDK_VERSION_MINOR)?.expression.stringRep == "80100")
@@ -3297,7 +3270,7 @@ import SWBTestSupport
     @Test(.requireSDKs(.linux))
     func addRunDestinationSettingsPlatformSDKLinux() async throws {
         let core = try await getCore()
-        guard let linux = core.platformRegistry.lookup(name: "linux") else {
+        guard core.platformRegistry.lookup(name: "linux") != nil else {
             return
         }
 
@@ -3321,8 +3294,6 @@ import SWBTestSupport
                                                                                           ),
                                                                      ])
                                               ]).load(core)
-        let context = try await contextForTestData(testWorkspace)
-        let buildRequestContext = BuildRequestContext(workspaceContext: context)
 
         // Create multiple SDKs
         try await withTemporaryDirectory { sdksDirPath in
@@ -3336,38 +3307,15 @@ import SWBTestSupport
                     ],
                 ])
             }
-            final class TestDataDelegate : SDKRegistryDelegate {
-                let namespace: MacroNamespace
-                let pluginManager: any PluginManager
-                private let _diagnosticsEngine = DiagnosticsEngine()
-                init(_ namespace: MacroNamespace, pluginManager: any PluginManager) {
-                    self.namespace = namespace
-                    self.pluginManager = pluginManager
-                }
-                var diagnosticsEngine: DiagnosticProducingDelegateProtocolPrivate<DiagnosticsEngine> {
-                    .init(_diagnosticsEngine)
-                }
-                var warnings: [(String, String)] {
-                    return _diagnosticsEngine.diagnostics.pathMessageTuples(.warning)
-                }
-                var errors: [(String, String)] {
-                    return _diagnosticsEngine.diagnostics.pathMessageTuples(.error)
-                }
-                var platformRegistry: PlatformRegistry? {
-                    nil
-                }
-            }
 
-            // Need to make sure we use a consistent namespace here because the macro table expects the same namespace
-            let sdkRegistry = SDKRegistry(delegate: TestDataDelegate(testWorkspace.userNamespace, pluginManager: try await getCore().pluginManager), searchPaths: [(sdksDirPath, linux)], type: .builtin, hostOperatingSystem: try await getCore().hostOperatingSystem)
-
-            // Needed as otherwise the extendedInfo isn't loaded and the DefaultSettingsTable! unwrap fails
-            sdkRegistry.loadExtendedInfo(testWorkspace.userNamespace)
+            // Make the SDKs available through the workspace's overriding SDKs directory.
+            let context = try await contextForTestData(testWorkspace, environment: ["XCODE_OVERRIDING_SDKS_DIRECTORY": sdksDirPath.str])
+            let buildRequestContext = BuildRequestContext(workspaceContext: context)
 
             let testProject = context.workspace.projects[0]
             let testTarget = testProject.targets[0]
             let parameters = BuildParameters(action: .build, configuration: "Debug", activeRunDestination: .linux)
-            let settings = Settings(workspaceContext: context, buildRequestContext: buildRequestContext, parameters: parameters, project: testProject, target: testTarget, sdkRegistry: sdkRegistry)
+            let settings = Settings(workspaceContext: context, buildRequestContext: buildRequestContext, parameters: parameters, project: testProject, target: testTarget)
             #expect(settings.platform?.name == "linux")
             #expect(settings.sdk?.canonicalName == "linuxB")
         }

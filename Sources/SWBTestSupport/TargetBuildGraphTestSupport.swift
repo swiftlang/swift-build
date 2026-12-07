@@ -15,8 +15,7 @@ package import SWBUtil
 package import Testing
 import Synchronization
 
-/// An empty delegate implementation.
-package final class EmptyTargetDependencyResolverDelegate: TargetDependencyResolverDelegate, Sendable {
+package final class TargetGraphDiagnosticsRecorder: TargetDiagnosticProducingDelegate, Sendable {
     package let diagnosticContext: DiagnosticContextData
 
     package let workspace: Workspace
@@ -34,15 +33,9 @@ package final class EmptyTargetDependencyResolverDelegate: TargetDependencyResol
     package var diagnostics: [ConfiguredTarget?: [Diagnostic]] {
         diagnosticsEngines.withLock { $0.mapValues { $0.diagnostics } }
     }
-
-    package func emit(_ diagnostic: Diagnostic) {
-        diagnosticsEngine(for: nil).emit(diagnostic)
-    }
-
-    package func updateProgress(statusMessage: String, showInLog: Bool) { }
 }
 
-extension EmptyTargetDependencyResolverDelegate {
+extension TargetGraphDiagnosticsRecorder {
     package func checkNoDiagnostics(sourceLocation: SourceLocation = #_sourceLocation) {
         checkDiagnostics([], sourceLocation: sourceLocation)
     }
@@ -56,21 +49,14 @@ extension EmptyTargetDependencyResolverDelegate {
     }
 }
 
-
-extension TargetBuildGraph {
-    /// Convenience initializer which uses an empty delegate implementation for testing.
-    package init(workspaceContext: WorkspaceContext, buildRequest: BuildRequest, buildRequestContext: BuildRequestContext) async {
-        await self.init(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: EmptyTargetDependencyResolverDelegate(workspace: workspaceContext.workspace))
-    }
-}
-
 package struct TargetGraphFactory: Sendable {
     let workspaceContext: WorkspaceContext
     let buildRequest: BuildRequest
     let buildRequestContext: BuildRequestContext
-    let delegate: EmptyTargetDependencyResolverDelegate
+    let delegate: TargetGraphDiagnosticsRecorder
 
-    package init(workspaceContext: WorkspaceContext, buildRequest: BuildRequest, buildRequestContext: BuildRequestContext, delegate: EmptyTargetDependencyResolverDelegate) {
+    /// Creates a factory for target graphs. The diagnostics produced while resolving each graph are emitted to `delegate`.
+    package init(workspaceContext: WorkspaceContext, buildRequest: BuildRequest, buildRequestContext: BuildRequestContext, delegate: TargetGraphDiagnosticsRecorder) {
         self.workspaceContext = workspaceContext
         self.buildRequest = buildRequest
         self.buildRequestContext = buildRequestContext
@@ -83,11 +69,14 @@ package struct TargetGraphFactory: Sendable {
     }
 
     package func graph(type: GraphType) async -> any TargetGraph {
+        let graph: any TargetGraph
         switch type {
         case .dependency:
-            return await TargetBuildGraph(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate)
+            graph = await TargetBuildGraph(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext)
         case .linkage:
-            return await TargetLinkageGraph(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate)
+            graph = await TargetLinkageGraph(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext)
         }
+        graph.emitDiagnostics(to: delegate)
+        return graph
     }
 }
