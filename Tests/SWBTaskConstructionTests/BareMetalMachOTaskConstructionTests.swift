@@ -170,14 +170,17 @@ fileprivate struct BareMetalMachOTaskConstructionTests: CoreBasedTests {
             results.checkNoTask(.matchTargetName("Support"), .matchRuleType("Ld"))
             results.checkTask(.matchTargetName("Support"), .matchRuleType("AssembleObjectLibrary")) { task in
                 task.checkCommandLineContains(["builtin-ObjectLibraryAssembler"])
-                #expect(task.outputs.map(\.path.str).contains { $0.hasSuffix("/Support.objlib") })
+                #expect(task.outputs.contains { $0.path.basename == "Support.objlib" }, "AssembleObjectLibrary outputs: \(task.outputs.map(\.path.str))")
             }
 
             // The executable's link takes the library's objects through its response file.
             results.checkTask(.matchTargetName("MyTool"), .matchRuleType("Ld")) { task in
                 task.checkCommandLineDoesNotContain("-r")
-                #expect(task.commandLine.map(\.asString).contains { $0.hasPrefix("@") && $0.hasSuffix("/Support.objlib/args.resp") })
-                #expect(task.inputs.map(\.path.str).contains { $0.hasSuffix("/Support.objlib") })
+                let objectLibrary = task.inputs.map(\.path).first { $0.basename == "Support.objlib" }
+                #expect(objectLibrary != nil, "Ld inputs: \(task.inputs.map(\.path.str))")
+                if let objectLibrary {
+                    #expect(task.commandLine.map(\.asString).contains("@" + objectLibrary.join("args.resp").str), "Ld command line: \(task.commandLine.map(\.asString))")
+                }
             }
 
             results.checkNoDiagnostics()
