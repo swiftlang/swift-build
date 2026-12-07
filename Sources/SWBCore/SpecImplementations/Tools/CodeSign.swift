@@ -221,7 +221,7 @@ public final class CodesignToolSpec : CommandLineToolSpec, SpecIdentifierType, @
 
         // Detect whether or not we are signing a bundle, so that we can properly report the inputs and outputs. This is important for our mutable node handling being able to connect the tasks properly.
         var outputs: [any PlannedNode]
-        if fileToSignMayBeWrapper, isProducingBinary, !isAdditionalSignTask, ((isReSignTask && fileToSign.fileType.isBundle) || (!isReSignTask && cbc.producer.productType is BundleProductTypeSpec)) {
+        if fileToSignMayBeWrapper, isProducingBinary, !isAdditionalSignTask, ((isReSignTask && fileToSign.fileType.isBundle) || (!isReSignTask && cbc.producer.productType is BundleProductTypeSpec && !cbc.scope.evaluate(BuiltinMacros.EXECUTABLE_NAME).isEmpty)) {
             let binaryPath: Path
             let signaturePath: Path
             if isReSignTask {
