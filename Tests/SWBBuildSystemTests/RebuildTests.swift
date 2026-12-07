@@ -236,4 +236,53 @@ fileprivate struct RebuildTests: CoreBasedTests {
             try await tester.checkNullBuild(runDestination: .host, buildRequest: buildRequest, persistent: true)
         }
     }
+
+    /// When a target waits for the targets it depends on to finish, the xcframework it links is copied after they finish, so an incremental build copies the new contents even if one of them changes the xcframework without declaring it as an output.
+    @Test(.requireSDKs(.macOS))
+    func xcframeworkChangedByDependencyIsCopiedAfterIt() async throws {
+        try await withTemporaryDirectory { tmpDirPath async throws -> Void in
+            let libraryIdentifier = "x86_64-apple-macos10.15"
+            // The sleep lets App check its copy of the xcframework before Gen changes it, if App didn't wait for Gen.
+            let genScript = """
+                sleep 2
+                cp "$SRCROOT/header.h" "$SRCROOT/libsample.xcframework/\(libraryIdentifier)/Headers/header.h"
+                mkdir -p "$(dirname "$SCRIPT_OUTPUT_FILE_0")"
+                touch "$SCRIPT_OUTPUT_FILE_0"
+                """
+            let testProject = TestProject(
+                "aProject",
+                sourceRoot: tmpDirPath,
+                groupTree: TestGroup("Sources", children: [TestFile("file.c"), TestFile("libsample.xcframework")]),
+                // Without eager compilation, App's compiling, linking and immediate gates also wait for Gen and Lib to finish.
+                buildConfigurations: [TestBuildConfiguration("Debug", buildSettings: ["PRODUCT_NAME": "$(TARGET_NAME)", "ENABLE_USER_SCRIPT_SANDBOXING": "NO", "EAGER_COMPILATION_DISABLE": "YES"])],
+                targets: [
+                    TestStandardTarget("App", type: .staticLibrary, buildPhases: [
+                        TestSourcesBuildPhase(["file.c"]),
+                        TestFrameworksBuildPhase(["libsample.xcframework"]),
+                    ], dependencies: ["Gen", "Lib"]),
+                    TestAggregateTarget("Gen", buildPhases: [
+                        TestShellScriptBuildPhase(name: "Gen", originalObjectID: "Gen", contents: genScript, inputs: ["$(SRCROOT)/header.h"], outputs: ["$(DERIVED_FILE_DIR)/gen.stamp"]),
+                    ]),
+                    TestAggregateTarget("Lib"),
+                ])
+            let tester = try await BuildOperationTester(getCore(), testProject, simulated: false, fileSystem: localFS)
+            try await localFS.writeFileContents(tmpDirPath.join("file.c")) { $0 <<< "int app(void) { return 0; }\n" }
+
+            let xcframeworkPath = tmpDirPath.join("libsample.xcframework")
+            let xcframework = try XCFramework(version: Version(1, 0), libraries: [
+                XCFramework.Library(libraryIdentifier: libraryIdentifier, supportedPlatform: "macos", supportedArchitectures: ["x86_64"], platformVariant: nil, libraryPath: Path("libsample.a"), binaryPath: Path("libsample.a"), headersPath: Path("Headers")),
+            ])
+            try localFS.createDirectory(xcframeworkPath, recursive: true)
+            try await XCFrameworkTestSupport.writeXCFramework(xcframework, fs: localFS, path: xcframeworkPath, infoLookup: getCore())
+            try await localFS.writeFileContents(xcframeworkPath.join("\(libraryIdentifier)/Headers/header.h")) { $0 <<< "#define VERSION 1\n" }
+
+            for contents in ["#define VERSION 1\n", "#define VERSION 2\n"] {
+                try await localFS.writeFileContents(tmpDirPath.join("header.h"), waitForNewTimestamp: true) { $0 <<< contents }
+                try await tester.checkBuild(runDestination: .macOSIntel, persistent: true) { results in
+                    results.checkNoErrors()
+                }
+                #expect(try localFS.read(tmpDirPath.join("build/Debug/include/header.h")).asString == contents)
+            }
+        }
+    }
 }

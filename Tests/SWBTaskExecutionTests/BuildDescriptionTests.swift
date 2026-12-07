@@ -60,18 +60,19 @@ fileprivate struct BuildDescriptionTests: CoreBasedTests {
         #expect(results.errors == ["unexpected task with no outputs: 'Foo'"])
     }
 
-    /// The commands of the manifest for two static libraries, one depending on the other.
-    private func commandsOfTwoTargetManifest() async throws -> [String: [String: Any]] {
+    /// The commands of the manifest for three static libraries: B depends on A, and C depends on A and B.
+    private func commandsOfThreeTargetManifest() async throws -> [String: [String: Any]] {
         let testWorkspace = TestWorkspace(
             "Test",
             sourceRoot: Path.root.join("tmp"),
             projects: [
                 TestProject(
                     "aProject",
-                    groupTree: TestGroup("Sources", children: [TestFile("a.c"), TestFile("b.c")]),
+                    groupTree: TestGroup("Sources", children: [TestFile("a.c"), TestFile("b.c"), TestFile("c.c")]),
                     targets: [
                         TestStandardTarget("A", type: .staticLibrary, buildPhases: [TestSourcesBuildPhase(["a.c"])]),
                         TestStandardTarget("B", type: .staticLibrary, buildPhases: [TestSourcesBuildPhase(["b.c"])], dependencies: [TestTargetDependency("A")]),
+                        TestStandardTarget("C", type: .staticLibrary, buildPhases: [TestSourcesBuildPhase(["c.c"])], dependencies: [TestTargetDependency("A"), TestTargetDependency("B")]),
                     ])
             ])
         let fs = PseudoFS()
@@ -80,29 +81,32 @@ fileprivate struct BuildDescriptionTests: CoreBasedTests {
         return try #require(manifest?["commands"] as? [String: [String: Any]])
     }
 
-    /// The gates that start each target's work have their inputs scanned in parallel when llbuild supports it, and no other command does.
+    /// A start gate that waits on several targets first waits on a gate over those targets' gates, the only kind of command whose inputs are scanned in parallel when llbuild supports it, so the start gate's other inputs are still scanned after those gates.
     @Test(.requireSDKs(.host))
-    func startGatesScanInputsInParallel() async throws {
-        let commands = try await commandsOfTwoTargetManifest()
-        let startGateSuffixes = ["-entry>", "-begin-compiling>", "-begin-linking>", "-begin-scanning>", "-immediate>"]
-        let startGates = commands.filter { _, command in
-            guard let outputs = command["outputs"] as? [String], outputs.count == 1 else {
-                return false
-            }
-            return startGateSuffixes.contains { outputs[0].hasSuffix($0) }
+    func startGatesWaitOnDependencyGatesScannedInParallel() async throws {
+        let commands = try await commandsOfThreeTargetManifest()
+        let dependencyGates = commands.filter { _, command in (command["outputs"] as? [String])?.only?.hasSuffix("-dependencies>") == true }
+        // C's start gates, except start-immediate, which waits on no targets when compiling eagerly.
+        #expect(dependencyGates.count == 4)
+        for gate in dependencyGates.values {
+            let inputs = try #require(gate["inputs"] as? [String])
+            #expect(inputs.count == 2 && inputs.allSatisfy { $0.hasPrefix("<target-A-") || $0.hasPrefix("<target-B-") })
+            let output = try #require((gate["outputs"] as? [String])?.only)
+            let startGates = commands.values.filter { ($0["inputs"] as? [String])?.first == output }
+            #expect(startGates.count == 1)
+            #expect(startGates.allSatisfy { ($0["inputs"] as? [String])?.dropFirst().contains { $0.hasPrefix("<CreateBuildDirectory-") } == true })
         }
-        let targetCount = 2
-        #expect(startGates.count == targetCount * startGateSuffixes.count)
 
         let scanningInParallel = commands.filter { _, command in command["scan-inputs-in-parallel"] as? Bool == true }
-        #expect(Set(scanningInParallel.keys) == (llbuildSupportsScanningInputsInParallel ? Set(startGates.keys) : []))
+        #expect(Set(scanningInParallel.keys) == (llbuildSupportsScanningInputsInParallel ? Set(dependencyGates.keys) : []))
     }
 
-    /// With the feature flag off, no command has its inputs scanned in parallel.
-    @Test(.requireSDKs(.host), .userDefaults(["EnableScanningStartGateInputsInParallel": "0"]))
-    func startGatesScanInputsOneAtATimeWhenFlagIsDisabled() async throws {
-        let commands = try await commandsOfTwoTargetManifest()
+    /// With the feature flag off, start gates wait on other targets' gates directly, and no command has its inputs scanned in parallel.
+    @Test(.requireSDKs(.host), .userDefaults(["EnableScanningTargetDependenciesInParallel": "0"]))
+    func noDependencyGatesWhenFlagIsDisabled() async throws {
+        let commands = try await commandsOfThreeTargetManifest()
         #expect(!commands.isEmpty)
+        #expect(!commands.values.contains { ($0["outputs"] as? [String])?.only?.hasSuffix("-dependencies>") == true })
         #expect(!commands.values.contains { $0["scan-inputs-in-parallel"] != nil })
     }
 
