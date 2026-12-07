@@ -2299,6 +2299,87 @@ fileprivate struct SwiftDriverTests: CoreBasedTests {
         }
     }
 
+    /// Checks that an incremental build only recompiles the edited file, which needs the build record written by the previous build.
+    @Test(.requireSDKs(.macOS))
+    func incrementalBuild_skipsUnchangedFiles() async throws {
+
+        try await withTemporaryDirectory { tmpDirPath async throws -> Void in
+            let testWorkspace = try await TestWorkspace(
+                "Test",
+                sourceRoot: tmpDirPath.join("Test"),
+                projects: [
+                    TestProject(
+                        "aProject",
+                        groupTree: TestGroup(
+                            "Sources",
+                            path: "Sources",
+                            children: [
+                                TestFile("file1.swift"),
+                                TestFile("file2.swift"),
+                            ]),
+                        buildConfigurations: [
+                            TestBuildConfiguration(
+                                "Debug",
+                                buildSettings: [
+                                    "PRODUCT_NAME": "$(TARGET_NAME)",
+                                    "SWIFT_VERSION": swiftVersion,
+                                    "BUILD_VARIANTS": "normal",
+                                    "ARCHS": "arm64e",
+
+                                    "SWIFT_USE_INTEGRATED_DRIVER": "YES",
+                                ])
+                        ],
+                        targets: [
+                            TestStandardTarget(
+                                "TargetA",
+                                type: .framework,
+                                buildPhases: [
+                                    TestSourcesBuildPhase([
+                                        "file1.swift",
+                                        "file2.swift",
+                                    ]),
+                                ]),
+                        ])
+                ])
+
+            let tester = try await BuildOperationTester(getCore(), testWorkspace, simulated: false)
+            let parameters = BuildParameters(configuration: "Debug")
+            let buildRequest = BuildRequest(parameters: parameters, buildTargets: tester.workspace.projects[0].targets.map({ BuildRequest.BuildTargetInfo(parameters: parameters, target: $0) }), continueBuildingAfterErrors: false, useParallelTargets: true, useImplicitDependencies: false, useDryRun: false)
+            let SRCROOT = testWorkspace.sourceRoot.join("aProject")
+
+            try await tester.fs.writeFileContents(SRCROOT.join("Sources/file1.swift"), waitForNewTimestamp: true) { file in
+                file <<<
+                    """
+                    public func f1() -> Int { 1 }
+                    """
+            }
+            try await tester.fs.writeFileContents(SRCROOT.join("Sources/file2.swift"), waitForNewTimestamp: true) { file in
+                file <<<
+                    """
+                    public func f2() -> Int { 2 }
+                    """
+            }
+
+            try await tester.checkBuild(runDestination: .macOS, buildRequest: buildRequest, persistent: true) { results in
+                results.checkNoErrors()
+            }
+
+            // Change only the body of f1.
+            try await tester.fs.writeFileContents(SRCROOT.join("Sources/file1.swift"), waitForNewTimestamp: true) { file in
+                file <<<
+                    """
+                    public func f1() -> Int { 3 }
+                    """
+            }
+
+            try await tester.checkBuild(runDestination: .macOS, buildRequest: buildRequest, persistent: true) { results in
+                results.checkNoErrors()
+                results.checkTaskExists(.matchRule(["SwiftCompile", "normal", "arm64e", "Compiling file1.swift", SRCROOT.join("Sources/file1.swift").str]))
+                results.checkNoTask(.matchRule(["SwiftCompile", "normal", "arm64e", "Compiling file2.swift", SRCROOT.join("Sources/file2.swift").str]))
+            }
+        }
+    }
+
     // Regression test for rdar://105302287 (Build A.swift and B.swift, change A.swift to break B.swift, revert A.swift such that B.swift doesn't need to rebuild => build log still reports error from B.swift). Note that this must be tested at the Swift Build layer rather than SwiftDriver because Swift Build is responsible for using the SwiftDriver API to correctly emit an incremental build record.
     @Test(.requireSDKs(.macOS))
     func incrementalBuildRecordCorrectlyPersistsCompileFailures() async throws {
@@ -2529,14 +2610,15 @@ fileprivate struct SwiftDriverTests: CoreBasedTests {
                     results.checkNoTask(.matchTargetName("TargetA"), .matchRuleType(ruleInfoType))
                 }
 
-                let batchedSubtaskUpToDateCount = results.events.filter {
-                    if case .previouslyBatchedSubtaskUpToDate = $0 {
-                        return true
+                // The skipped file3.swift is reported with the signature its compile was shown under.
+                let batchedSubtaskUpToDateSignatures = results.events.compactMap {
+                    if case .previouslyBatchedSubtaskUpToDate(let signature) = $0 {
+                        return signature
                     } else {
-                        return false
+                        return nil
                     }
-                }.count
-                #expect(batchedSubtaskUpToDateCount == 1)
+                }
+                #expect(batchedSubtaskUpToDateSignatures == [SwiftCompilerSpec.computeRuleInfoAndSignatureForPerFileVirtualBatchSubtask(variant: "normal", slice: "arm64e", path: SRCROOT.join("Sources/file3.swift")).1])
             }
 
             // Another null build

@@ -2905,6 +2905,74 @@ import SWBTestSupport
         }
     }
 
+    /// A primary toolchain without a Swift compiler must not decide which Swift Testing macro plugin is loaded.
+    @Test(.requireSDKs(.macOS))
+    func testingPluginFlagsSkipToolchainWithoutSwiftCompiler() async throws {
+        let fs = localFS
+        try await withTemporaryDirectory(fs: fs) { toolchainsDir in
+            try await withEnvironment([.externalToolchainsDir: toolchainsDir.str]) {
+                let metalToolchain = toolchainsDir.join("Metal.xctoolchain")
+                try fs.createDirectory(metalToolchain.join("usr/bin"), recursive: true)
+                try fs.write(metalToolchain.join("usr/bin/metal"), contents: "")
+                try await fs.writePlist(metalToolchain.join("Info.plist"), .plDict(["Identifier": "com.apple.dt.toolchain.Metal.test"]))
+
+                let ossToolchain = toolchainsDir.join("org.swift.testoss.xctoolchain")
+                try fs.createDirectory(ossToolchain.join("usr/bin"), recursive: true)
+                try fs.write(ossToolchain.join("usr/bin/swiftc"), contents: "")
+                try fs.createDirectory(ossToolchain.join("usr/lib/swift/macosx/testing"), recursive: true)
+                try await fs.writePlist(ossToolchain.join("Info.plist"), .plDict(["Identifier": "org.swift.testoss"]))
+
+                let core = try await Self.makeCore()
+                let defaultToolchain = try #require(core.toolchainRegistry.defaultToolchain)
+
+                let testWorkspace = try TestWorkspace(
+                    "Workspace",
+                    projects: [
+                        TestProject(
+                            "aProject",
+                            groupTree: TestGroup("SomeFiles", children: []),
+                            targets: [
+                                TestStandardTarget(
+                                    "Target1",
+                                    type: .framework,
+                                    buildConfigurations: [
+                                        TestBuildConfiguration("Debug", buildSettings: [
+                                            "SDKROOT": "macosx",
+                                            "ENABLE_TESTING_SEARCH_PATHS": "YES",
+                                        ])
+                                    ]
+                                )
+                            ]
+                        )
+                    ]
+                ).load(core)
+                let context = try await contextForTestData(testWorkspace, core: core, fs: fs)
+                let buildRequestContext = BuildRequestContext(workspaceContext: context)
+                let testProject = context.workspace.projects[0]
+                let testTarget = testProject.targets[0]
+
+                func scope(toolchains: String) throws -> MacroEvaluationScope {
+                    let parameters = BuildParameters(action: .build, configuration: "Debug", overrides: ["TOOLCHAINS": toolchains])
+                    let settings = Settings(workspaceContext: context, buildRequestContext: buildRequestContext, parameters: parameters, project: testProject, target: testTarget)
+                    #expect(settings.errors.isEmpty)
+                    return settings.globalScope
+                }
+
+                let ossScope = try scope(toolchains: "com.apple.dt.toolchain.Metal.test org.swift.testoss $(inherited)")
+                #expect(ossScope.evaluate(BuiltinMacros.TOOLCHAIN_DIR) == metalToolchain)
+                let ossFlags = ossScope.evaluate(BuiltinMacros.OTHER_SWIFT_FLAGS)
+                #expect(ossFlags.contains("-external-plugin-path"))
+                #expect(ossFlags.contains("\(ossToolchain.str)/usr/lib/swift/host/plugins/testing#\(ossToolchain.str)/usr/bin/swift-plugin-server"))
+                #expect(!ossFlags.contains("-plugin-path"))
+                #expect(ossScope.evaluate(BuiltinMacros.TEST_LIBRARY_SEARCH_PATHS).contains(ossToolchain.join("usr/lib/swift/macosx/testing").str))
+
+                let xcodeFlags = try scope(toolchains: "com.apple.dt.toolchain.Metal.test $(inherited)").evaluate(BuiltinMacros.OTHER_SWIFT_FLAGS)
+                #expect(xcodeFlags.contains("\(defaultToolchain.path.str)/usr/lib/swift/host/plugins/testing"))
+                #expect(!xcodeFlags.contains("-external-plugin-path"))
+            }
+        }
+    }
+
     /// Checks that none of our xcspecs have conflicting tool defaults
     @Test
     func builtinSettingsNoErrors() async throws {

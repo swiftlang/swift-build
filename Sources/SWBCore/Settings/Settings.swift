@@ -5048,8 +5048,7 @@ private class SettingsBuilder: ProjectMatchLookup, TripleLookup {
             table.push(BuiltinMacros.SWIFT_SYSTEM_INCLUDE_PATHS, BuiltinMacros.namespace.parseStringList(["$(inherited)", "$(TEST_LIBRARY_SEARCH_PATHS$(TEST_BUILD_STYLE))"]))
 
             // If the toolchain contains a copy of Swift Testing, prefer it.
-            let toolchainPath = Path(scope.evaluateAsString(BuiltinMacros.TOOLCHAIN_DIR))
-            if let toolchain = core.toolchainRegistry.toolchains.first(where: { $0.path == toolchainPath }) {
+            if let toolchain = swiftToolchain(scope) {
                 let platformName = scope.evaluate(BuiltinMacros.PLATFORM_NAME)
                 if let testingLibrarySearchPath = toolchain.testingLibrarySearchPath(forPlatformNamed: platformName) {
                     table.push(BuiltinMacros.TEST_LIBRARY_SEARCH_PATHS, BuiltinMacros.namespace.parseStringList(["$(inherited)", testingLibrarySearchPath.str]))
@@ -5105,7 +5104,7 @@ private class SettingsBuilder: ProjectMatchLookup, TripleLookup {
         }
 
         let toolchainPath = Path(scope.evaluateAsString(BuiltinMacros.TOOLCHAIN_DIR))
-        guard let toolchain = core.toolchainRegistry.toolchains.first(where: { $0.path == toolchainPath }),
+        guard let toolchain = swiftToolchain(scope),
               let defaultToolchain = core.toolchainRegistry.defaultToolchain
         else {
             return []
@@ -5131,7 +5130,7 @@ private class SettingsBuilder: ProjectMatchLookup, TripleLookup {
             // This target is using a built-in Xcode toolchain, and that should
             // match the toolchain which was used to build the testing libraries
             // this target is using, so it can use non-external plugin flags.
-            let toolchainPathPrefix = isDefault ? "$(TOOLCHAIN_DIR)" : defaultToolchain.path.str
+            let toolchainPathPrefix = isDefault && toolchain.path == toolchainPath ? "$(TOOLCHAIN_DIR)" : defaultToolchain.path.str
             return ["-plugin-path", "\(toolchainPathPrefix)\(testingPluginsPath)"]
         case .other:
             // This target is using the testing libraries from Xcode,
@@ -5140,6 +5139,19 @@ private class SettingsBuilder: ProjectMatchLookup, TripleLookup {
             // reference plugins from the XcodeDefault toolchain.
             return ["-external-plugin-path", "\(toolchain.path.str)\(testingPluginsPath)#\(toolchain.path.str)/usr/bin/swift-plugin-server"]
         }
+    }
+
+    /// The first effective toolchain with a Swift compiler.
+    private func swiftToolchain(_ scope: MacroEvaluationScope) -> Toolchain? {
+        let registeredToolchains = core.toolchainRegistry.toolchains
+        let toolchains = scope.evaluate(BuiltinMacros.EFFECTIVE_TOOLCHAINS_DIRS).compactMap { dir in
+            registeredToolchains.first(where: { $0.path == Path(dir) })
+        }
+        if let toolchain = toolchains.first(where: { $0.executableSearchPaths.findExecutable(operatingSystem: core.hostOperatingSystem, basename: "swiftc") != nil }) {
+            return toolchain
+        }
+        let toolchainPath = Path(scope.evaluateAsString(BuiltinMacros.TOOLCHAIN_DIR))
+        return registeredToolchains.first(where: { $0.path == toolchainPath })
     }
 
     /// Get overrides common to build phase type targets ("standard" and aggregate).

@@ -188,16 +188,18 @@ public import Foundation
         public let clangResourceDir: AbsolutePath
 
         @_spi(Testing) public static func hostTag(_ host: OperatingSystem) -> String? {
-            switch host {
-            case .windows:
+            switch (host, Architecture.hostStringValue) {
+            case (.windows, _):
                 // Also works on Windows on ARM via Prism binary translation.
                 "windows-x86_64"
-            case .macOS:
+            case (.macOS, _):
                 // Despite the x86_64 tag in the Darwin name, these are universal binaries including arm64.
                 "darwin-x86_64"
-            case .linux:
-                // Also works on non-x86 archs via binfmt support and qemu (or Rosetta on Apple-hosted VMs).
+            case (.linux, "x86_64"):
                 "linux-x86_64"
+            case (.linux, "aarch64"):
+                // NDK 31 started supporting linux arm64 also.
+                "linux-arm64"
             default:
                 nil // unsupported host
             }
