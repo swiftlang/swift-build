@@ -204,6 +204,87 @@ fileprivate struct StaleFileRemovalTests: CoreBasedTests {
         }
     }
 
+    /// Ensure that building a package target with two requested configurations mapping to the same package configuration
+    /// does not treat the other configuration's outputs as stale files.
+    @Test(.requireSDKs(.macOS))
+    func packageConfigurationOverrideStaleFileRemoval() async throws {
+        try await withTemporaryDirectory { tmpDirPath in
+            let testWorkspace = TestWorkspace(
+                "Test",
+                sourceRoot: tmpDirPath.join("Test"),
+                projects: [
+                    TestPackageProject(
+                        "aPackage",
+                        groupTree: TestGroup(
+                            "Sources",
+                            children: [
+                                TestFile("foo.c"),
+                            ]),
+                        buildConfigurations: [
+                            TestBuildConfiguration(
+                                "Debug",
+                                buildSettings: [
+                                    "PRODUCT_NAME": "$(TARGET_NAME)",
+                                ]),
+                            TestBuildConfiguration(
+                                "Release",
+                                buildSettings: [
+                                    "PRODUCT_NAME": "$(TARGET_NAME)",
+                                ]),
+                        ],
+                        targets: [
+                            TestStandardTarget(
+                                "Library",
+                                type: .staticLibrary,
+                                buildConfigurations: [
+                                    TestBuildConfiguration("Debug"),
+                                    TestBuildConfiguration("Release"),
+                                ],
+                                buildPhases: [
+                                    TestSourcesBuildPhase([
+                                        "foo.c",
+                                    ]),
+                                ]
+                            )
+                        ])
+                ])
+            let tester = try await BuildOperationTester(getCore(), testWorkspace, simulated: false)
+            let SRCROOT = tester.workspace.projects[0].sourceRoot
+
+            try await tester.fs.writeFileContents(SRCROOT.join("foo.c")) { contents in
+                contents <<< "int foo(void) { return 0; }\n"
+            }
+
+            let debugProduct = SRCROOT.join("build/Debug/libLibrary.a")
+            let debugStagingProduct = SRCROOT.join("build/Debug Staging/libLibrary.a")
+
+            // Build with "Debug".
+            try await tester.checkBuild(parameters: BuildParameters(configuration: "Debug"), runDestination: .macOS, persistent: true) { results in
+                results.checkNoErrors()
+                #expect(tester.fs.exists(debugProduct))
+            }
+
+            // Build with "Debug Staging", which resolves to the package's "Debug" configuration
+            // but writes to a separate products directory.
+            try await tester.checkBuild(parameters: BuildParameters(configuration: "Debug Staging"), runDestination: .macOS, persistent: true) { results in
+                results.checkNoErrors()
+                results.checkNoStaleFileRemovalNotes()
+                #expect(tester.fs.exists(debugProduct))
+                #expect(tester.fs.exists(debugStagingProduct))
+            }
+
+            // Switch back to "Debug": neither configuration's outputs should be removed,
+            // and the target should not need to recompile.
+            try await tester.checkBuild(parameters: BuildParameters(configuration: "Debug"), runDestination: .macOS, persistent: true) { results in
+                results.checkNoErrors()
+                results.checkNoStaleFileRemovalNotes()
+                results.checkNoTask(.matchRuleType("CompileC"))
+                #expect(tester.fs.exists(debugProduct))
+                #expect(tester.fs.exists(debugStagingProduct))
+            }
+        }
+    }
+
     @Test(.requireSDKs(.macOS), .requireXcode26dot4())
     func switchingBetweenSanitizerModes() async throws {
         try await withTemporaryDirectory { tmpDirPath in

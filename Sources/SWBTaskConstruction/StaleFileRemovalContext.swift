@@ -52,7 +52,8 @@ extension StaleFileRemovalContext {
             let target = configuredTarget.target
             let project = workspaceContext.workspace.project(for: target)
             let defaultConfigurationName = project.defaultConfigurationName
-            let configurationName = target.getEffectiveConfiguration(configuredTarget.parameters.configuration, defaultConfigurationName: project.isPackage ? (configuredTarget.parameters.packageConfigurationOverride ?? defaultConfigurationName) : defaultConfigurationName)?.name ?? ""
+            // Use CONFIGURATION to identify the configuration, since we want stale file removal to mirror the actual build products directory name (for example, package targets using a configuration override build into separate directories per requested configuration).
+            let configurationName = scope.evaluate(BuiltinMacros.CONFIGURATION).nilIfEmpty ?? target.getEffectiveConfiguration(configuredTarget.parameters.configuration, defaultConfigurationName: project.isPackage ? (configuredTarget.parameters.packageConfigurationOverride ?? defaultConfigurationName) : defaultConfigurationName)?.name ?? ""
             // Use EFFECTIVE_PLATFORM_NAME to identify the platform, since we want stale file removal to mirror the actual build products directory name suffix (for example, Mac Catalyst and macOS build products are separate).
             // FIXME: Centralize this in TaskIdentifier somehow.
             let targetPlatform = scope.evaluate(BuiltinMacros.EFFECTIVE_PLATFORM_NAME).nilIfEmpty ?? settings.platform.map { "-\($0.name)" } ?? "-noplatform"
