@@ -2922,7 +2922,8 @@ import SWBTestSupport
                 try fs.createDirectory(ossToolchain.join("usr/lib/swift/macosx/testing"), recursive: true)
                 try await fs.writePlist(ossToolchain.join("Info.plist"), .plDict(["Identifier": "org.swift.testoss"]))
 
-                let core = try await Self.makeCore()
+                // Only load the platforms this test needs, so no other plugin's settings extension supplies the plugin flags.
+                let core = try await Self.makeCore(pluginLoadingFilter: { ["com.apple.dt.SWBApplePlatformPlugin", "com.apple.dt.SWBUniversalPlatformPlugin"].contains($0) })
                 let defaultToolchain = try #require(core.toolchainRegistry.defaultToolchain)
 
                 let testWorkspace = try TestWorkspace(
