@@ -328,7 +328,9 @@ package final class GlobalProductPlan: GlobalTargetInfoProvider
         let linkageGraphCache = AsyncCache<LinkageGraphCacheKey, TargetLinkageGraph>()
         let getLinkageGraph: @Sendable () async throws -> TargetLinkageGraph = {
             try await linkageGraphCache.value(forKey: LinkageGraphCacheKey.only) {
-                await TargetLinkageGraph(workspaceContext: planRequest.workspaceContext, buildRequest: planRequest.buildRequest, buildRequestContext: planRequest.buildRequestContext, delegate: WrappingDelegate(delegate: delegate))
+                let linkageGraph = await TargetLinkageGraph(workspaceContext: planRequest.workspaceContext, buildRequest: planRequest.buildRequest, buildRequestContext: planRequest.buildRequestContext)
+                linkageGraph.emitDiagnostics(to: delegate)
+                return linkageGraph
             }
         }
 
@@ -1708,35 +1710,6 @@ package final class GlobalProductPlan: GlobalTargetInfoProvider
         }
 
         return (false, "")
-    }
-}
-
-// Wraps a `GlobalProductPlanDelegate` so that it can be used as a `TargetDependencyResolverDelegate`.
-private class WrappingDelegate: TargetDependencyResolverDelegate {
-    private let delegate: any GlobalProductPlanDelegate
-
-    fileprivate init(delegate: any GlobalProductPlanDelegate) {
-        self.delegate = delegate
-    }
-
-    package var cancelled: Bool {
-        return delegate.cancelled
-    }
-
-    func diagnosticsEngine(for target: ConfiguredTarget?) -> DiagnosticProducingDelegateProtocolPrivate<DiagnosticsEngine> {
-        return delegate.diagnosticsEngine(for: target)
-    }
-
-    package func emit(_ diagnostic: Diagnostic) {
-        diagnosticsEngine.emit(diagnostic)
-    }
-
-    package func updateProgress(statusMessage: String, showInLog: Bool) {
-        delegate.updateProgress(statusMessage: statusMessage, showInLog: showInLog)
-    }
-
-    package var diagnosticContext: DiagnosticContextData {
-        return delegate.diagnosticContext
     }
 }
 

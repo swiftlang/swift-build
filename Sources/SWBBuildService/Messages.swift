@@ -606,7 +606,7 @@ package class InfoOperation {
     }
 }
 
-final class IndexingOperation: InfoOperation, BuildDescriptionConstructionDelegate, PlanningOperationDelegate, TargetDependencyResolverDelegate {
+final class IndexingOperation: InfoOperation, BuildDescriptionConstructionDelegate, PlanningOperationDelegate {
     private let _diagnosticsEngine = DiagnosticsEngine()
 
     func diagnosticsEngine(for target: ConfiguredTarget?) -> DiagnosticProducingDelegateProtocolPrivate<DiagnosticsEngine> {
@@ -776,7 +776,8 @@ extension MessageHandler {
 
                 } else {
                     // FIXME: We have temporarily disabled going through the planning operation, since it was causing significant churn: <rdar://problem/31772753> ProvisioningInputs are changing substantially for the same request
-                    let buildGraph = await TargetBuildGraph(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: operation)
+                    let buildGraph = await TargetBuildGraph(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext)
+                    buildGraph.emitDiagnostics(to: operation)
                     if operation.hadErrors {
                         return .failed(ErrorResponse("unable to get target build graph"))
                     }
@@ -1282,7 +1283,7 @@ private struct DeveloperPathHandler: MessageHandler {
 }
 
 
-final package class BuildDependencyInfoOperation: InfoOperation, TargetDependencyResolverDelegate {
+final package class BuildDependencyInfoOperation: InfoOperation, TargetDiagnosticProducingDelegate {
     private let _diagnosticsEngine = DiagnosticsEngine()
 
     package func diagnosticsEngine(for target: ConfiguredTarget?) -> DiagnosticProducingDelegateProtocolPrivate<DiagnosticsEngine> {
@@ -1292,8 +1293,6 @@ final package class BuildDependencyInfoOperation: InfoOperation, TargetDependenc
     var diagnostics: [ConfiguredTarget? : [Diagnostic]] {
         [nil: _diagnosticsEngine.diagnostics]
     }
-
-    package func updateProgress(statusMessage: String, showInLog: Bool) { }
 
     // We don't care about the individual diagnostics here, only if there was at least one error.
     package private(set) var hadErrors = false

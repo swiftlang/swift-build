@@ -102,24 +102,28 @@ public struct TargetBuildGraph: TargetGraph, Sendable {
     /// Whether or not there are any Swift packages in the build graph.
     public let containsSwiftPackages: Bool
 
-    // FIXME: Report cycles via the delegate.
+    /// The diagnostics produced while resolving the graph.
+    public let diagnostics: [TargetGraphDiagnostic]
+
+    // FIXME: Report cycles as diagnostics.
     //
     /// Construct a new graph for the given build request.
     ///
     ///
     /// The result closure guarantees that all targets a target depends on appear in the returned array before that target.  Any detected dependency cycles will be broken.
-    public init(workspaceContext: WorkspaceContext, buildRequest: BuildRequest, buildRequestContext: BuildRequestContext, delegate: any TargetDependencyResolverDelegate, purpose: Purpose = .build) async {
+    public init(workspaceContext: WorkspaceContext, buildRequest: BuildRequest, buildRequestContext: BuildRequestContext, purpose: Purpose = .build) async {
+        let diagnostics = TargetGraphDiagnosticsCollector()
         let (allTargets, targetDependencies, targetsToLinkedReferencesToProducingTargets, dynamicallyBuildingTargets) =
         await MacroNamespace.withExpressionInterningEnabled {
             await buildRequestContext.keepAliveSettingsCache {
-                let resolver = TargetDependencyResolver(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate, purpose: purpose)
+                let resolver = TargetDependencyResolver(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, diagnostics: diagnostics, purpose: purpose)
                 return await resolver.computeGraph()
             }
         }
-        self.init(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, allTargets: allTargets, targetDependencies: targetDependencies, targetsToLinkedReferencesToProducingTargets: targetsToLinkedReferencesToProducingTargets, dynamicallyBuildingTargets: dynamicallyBuildingTargets)
+        self.init(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, allTargets: allTargets, targetDependencies: targetDependencies, targetsToLinkedReferencesToProducingTargets: targetsToLinkedReferencesToProducingTargets, dynamicallyBuildingTargets: dynamicallyBuildingTargets, diagnostics: diagnostics.diagnostics)
     }
 
-    public init(workspaceContext: WorkspaceContext, buildRequest: BuildRequest, buildRequestContext: BuildRequestContext, allTargets: OrderedSet<ConfiguredTarget>, targetDependencies: [ConfiguredTarget: [ResolvedTargetDependency]], targetsToLinkedReferencesToProducingTargets: [ConfiguredTarget: [BuildFile.BuildableItem: ResolvedTargetDependency]], dynamicallyBuildingTargets: Set<Target>) {
+    public init(workspaceContext: WorkspaceContext, buildRequest: BuildRequest, buildRequestContext: BuildRequestContext, allTargets: OrderedSet<ConfiguredTarget>, targetDependencies: [ConfiguredTarget: [ResolvedTargetDependency]], targetsToLinkedReferencesToProducingTargets: [ConfiguredTarget: [BuildFile.BuildableItem: ResolvedTargetDependency]], dynamicallyBuildingTargets: Set<Target>, diagnostics: [TargetGraphDiagnostic] = []) {
         self.workspaceContext = workspaceContext
         self.buildRequest = buildRequest
         self.buildRequestContext = buildRequestContext
@@ -128,6 +132,7 @@ public struct TargetBuildGraph: TargetGraph, Sendable {
         self.targetsToLinkedReferencesToProducingTargets = targetsToLinkedReferencesToProducingTargets
         self.dynamicallyBuildingTargets = dynamicallyBuildingTargets
         self.containsSwiftPackages = allTargets.contains(where: { workspaceContext.workspace.project(for: $0.target).isPackage })
+        self.diagnostics = diagnostics
     }
 
     /// Get the dependencies of a target in the graph.
@@ -243,8 +248,8 @@ fileprivate extension TargetDependencyResolver {
         resolver.buildRequestContext
     }
 
-    nonisolated var delegate: any TargetDependencyResolverDelegate {
-        resolver.delegate
+    nonisolated var diagnostics: TargetGraphDiagnosticsCollector {
+        resolver.diagnostics
     }
 }
 
@@ -267,16 +272,20 @@ fileprivate extension TargetDependencyResolver {
 
     private let purpose: TargetBuildGraph.Purpose
 
-    public init(workspaceContext: WorkspaceContext, buildRequest: BuildRequest, buildRequestContext: BuildRequestContext, delegate: any TargetDependencyResolverDelegate, purpose: TargetBuildGraph.Purpose = .build) {
+    public init(workspaceContext: WorkspaceContext, buildRequest: BuildRequest, buildRequestContext: BuildRequestContext, purpose: TargetBuildGraph.Purpose = .build) {
+        self.init(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, diagnostics: TargetGraphDiagnosticsCollector(), purpose: purpose)
+    }
+
+    init(workspaceContext: WorkspaceContext, buildRequest: BuildRequest, buildRequestContext: BuildRequestContext, diagnostics: TargetGraphDiagnosticsCollector, purpose: TargetBuildGraph.Purpose = .build) {
         // Go through all targets in the workspace and build the indexes we need to look up implicit dependencies.
         // At this point the only parameters we have are the ones from the build request, so if the values we put in the indices could differ for other parameters (e.g., for different platforms) then we won't account for that here.  However, I believe Xcode will have the same problem.
         if buildRequest.useImplicitDependencies {
-            linkageDependencyResolver = LinkageDependencyResolver(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate)
+            linkageDependencyResolver = LinkageDependencyResolver(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, diagnostics: diagnostics)
         } else {
             linkageDependencyResolver = nil
         }
 
-        self.resolver = DependencyResolver(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate)
+        self.resolver = DependencyResolver(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, diagnostics: diagnostics)
         self.purpose = purpose
     }
 
@@ -327,7 +336,7 @@ fileprivate extension TargetDependencyResolver {
                 // FIXME: This should be a target-level diagnostic once rdar://108290784 (Target-level diagnostics are possibly not working for failures during planning) has been fixed.
                 // Downgrade this to a warning when indexing to support functionality that doesn't require expanding macros. Execution-time checks will ensure the macro is not built until approved by the user.
                 let behavior = buildRequest.enableIndexBuildArena ? Diagnostic.Behavior.warning : .error
-                delegate.emit(SWBUtil.Diagnostic(behavior: behavior, location: .path(workspaceContext.workspace.project(for: target.target).xcodeprojPath, fileLocation: .object(identifier: target.target.guid)), data: DiagnosticData("Target '\(target.target.name)' must be enabled before it can be used.", component: .targetMissingUserApproval)))
+                diagnostics.emit(SWBUtil.Diagnostic(behavior: behavior, location: .path(workspaceContext.workspace.project(for: target.target).xcodeprojPath, fileLocation: .object(identifier: target.target.guid)), data: DiagnosticData("Target '\(target.target.name)' must be enabled before it can be used.", component: .targetMissingUserApproval)))
             }
         }
 
@@ -519,13 +528,13 @@ fileprivate extension TargetDependencyResolver {
         for targetID in seenTargetIDs.keys.sorted() {
             if let configuredTargets = seenTargetIDs[targetID], configuredTargets.count > 1 {
                 for configuredTarget in configuredTargets {
-                    delegate.emit(.overrideTarget(configuredTarget), SWBUtil.Diagnostic(behavior: .error, location: .unknown, data: DiagnosticData("Internal error: Multiple targets in the build graph have the target ID '\(targetID)'. Please file a bug report.", component: .default)))
+                    diagnostics.emit(.overrideTarget(configuredTarget), SWBUtil.Diagnostic(behavior: .error, location: .unknown, data: DiagnosticData("Internal error: Multiple targets in the build graph have the target ID '\(targetID)'. Please file a bug report.", component: .default)))
                 }
             }
         }
 
         if buildRequest.skipDependencies && buildRequestContext.getCachedSettings(buildRequest.parameters).globalScope.evaluate(BuiltinMacros.DIAGNOSE_SKIP_DEPENDENCIES_USAGE) {
-            delegate.emit(.init(behavior: .error, location: .unknown, data: .init("The 'Skip Dependencies' option is deprecated and can no longer be used.")))
+            diagnostics.emit(.init(behavior: .error, location: .unknown, data: .init("The 'Skip Dependencies' option is deprecated and can no longer be used.")))
         }
 
         // Prune targets from the graph as needed.
@@ -541,7 +550,7 @@ fileprivate extension TargetDependencyResolver {
             break
         case .buildRequest:
             if buildRequest.skipDependencies {
-                delegate.emit(.init(behavior: .error, location: .unknown, data: .init("The 'Skip Dependencies' option is deprecated and cannot be combined with dependency scopes.")))
+                diagnostics.emit(.init(behavior: .error, location: .unknown, data: .init("The 'Skip Dependencies' option is deprecated and cannot be combined with dependency scopes.")))
             }
             // First, partition the targets into those we're keeping, and those we're removing.
             keptTargets = []
@@ -689,11 +698,6 @@ fileprivate extension TargetDependencyResolver {
     ///   - dependencyPath: The ordered list of dependencies added along the path to this target, for detecting recursion.
     ///   - imposedParameters: Additional build parameter overrides which should be imposed upon all targets along this path (for specialization purposes).
     private func addDependencies(forConfiguredTarget configuredTarget: ConfiguredTarget, toDependencyClosure dependencyClosure: inout OrderedSet<ConfiguredTarget>, dependencyPath: inout OrderedSet<ConfiguredTarget>, imposedParameters: SpecializationParameters? = nil) async {
-        let statusMessage = workspaceContext.userPreferences.activityTextShorteningLevel >= .allDynamicText
-            ? "Computing dependencies"
-            : "Computing dependencies for '\(configuredTarget.target.name)'"
-        delegate.updateProgress(statusMessage: statusMessage, showInLog: false)
-
         // Update the path, while traversing.
         guard dependencyPath.append(configuredTarget).inserted else {
             // If the target is already present along this path then we found a cycle.
