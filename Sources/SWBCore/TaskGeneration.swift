@@ -1465,7 +1465,7 @@ extension TaskOutputParserDelegate {
         throw StubError.error("unable to find libclang in any registered toolchain")
     }
 
-    @discardableResult func processSerializedDiagnostics(at path: Path, workingDirectory: Path, workspaceContext: WorkspaceContext, attachmentInfo: LibclangDiagnosticAttachmentInfo?) -> [Diagnostic] {
+    @discardableResult package func processSerializedDiagnostics(at path: Path, workingDirectory: Path, workspaceContext: WorkspaceContext, attachmentInfo: LibclangDiagnosticAttachmentInfo?) -> [Diagnostic] {
         let serializedDiagnostics = readSerializedDiagnostics(at: path, workingDirectory: workingDirectory, workspaceContext: workspaceContext, attachmentInfo: attachmentInfo)
         serializedDiagnostics.forEach(diagnosticsEngine.emit)
         return serializedDiagnostics
