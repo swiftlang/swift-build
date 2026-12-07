@@ -119,8 +119,8 @@ extension MacroEvaluationScope {
     public func effectiveInputInfoPlistPath() -> Path {
         let scope = self
         let inputFile = scope.evaluate(BuiltinMacros.INFOPLIST_FILE)
-        if !(SWBFeatureFlag.enableDefaultInfoPlistTemplateKeys.value || scope.evaluate(BuiltinMacros.GENERATE_INFOPLIST_FILE)) {
-            // Always use INFOPLIST_FILE verbatim if the default Info.plist feature flag is not enabled
+        if !scope.evaluate(BuiltinMacros.GENERATE_INFOPLIST_FILE) {
+            // Always use INFOPLIST_FILE verbatim if Info.plist generation is not enabled
             return inputFile
         }
         if inputFile.isEmpty && !scope.evaluate(BuiltinMacros.DONT_GENERATE_INFOPLIST_FILE) {

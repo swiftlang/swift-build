@@ -80,9 +80,6 @@ public struct SWBOptionalFeatureFlagProperty: Sendable {
 }
 
 public enum SWBFeatureFlag {
-    /// Enables the addition of default Info.plist keys as we prepare to shift these from the templates to the build system.
-    public static let enableDefaultInfoPlistTemplateKeys = SWBFeatureFlagProperty("EnableDefaultInfoPlistTemplateKeys")
-
     /// <rdar://46913378> Disables indiscriminately setting the "allows missing inputs" flag for all shell scripts.
     /// Longer term we may consider allowing individual inputs to be marked as required or optional in the UI, providing control over this to developers.
     public static let disableShellScriptAllowsMissingInputs = SWBFeatureFlagProperty("DisableShellScriptAllowsMissingInputs")
@@ -100,9 +97,6 @@ public enum SWBFeatureFlag {
     /// This can be used for testing before we make this layout the default.
     public static let useHierarchicalLayoutForCopiedAsideProducts = SWBFeatureFlagProperty("UseHierarchicalLayoutForCopiedAsideProducts")
 
-    /// Emergency opt-out of the execution policy exception registration changes. Should be removed before GM.
-    public static let disableExecutionPolicyExceptionRegistration = SWBFeatureFlagProperty("DisableExecutionPolicyExceptionRegistration")
-
     /// Provide a mechanism to create all script inputs as directory nodes.
     /// This is an experimental flag while testing out options for rdar://problem/41126633.
     public static let treatScriptInputsAsDirectoryNodes = SWBFeatureFlagProperty("TreatScriptInputsAsDirectories")
@@ -111,15 +105,8 @@ public enum SWBFeatureFlag {
     /// <rdar://problem/59862065> Remove EnableInstallHeadersFiltering after validation
     public static let enableInstallHeadersFiltering = SWBFeatureFlagProperty("EnableInstallHeadersFiltering")
 
-    /// Temporary hack to phase in support for running InstallAPI even for targets skipped for installing.
-    /// <rdar://problem/70499898> Remove INSTALLAPI_IGNORE_SKIP_INSTALL and enable by default
-    public static let enableInstallAPIIgnoreSkipInstall = SWBOptionalFeatureFlagProperty("EnableInstallAPIIgnoreSkipInstall")
-
     /// Enables tracking files from from library specifiers as linker dependency inputs.
     public static let enableLinkerInputsFromLibrarySpecifiers = SWBFeatureFlagProperty("EnableLinkerInputsFromLibrarySpecifiers")
-
-    /// Enables the use of different arguments to the tapi installapi tool.
-    public static let enableModuleVerifierTool = SWBOptionalFeatureFlagProperty("EnableModuleVerifierTool")
 
     /// Allows for enabling target specialization for all targets on a global level. See rdar://45951215.
     public static let allowTargetPlatformSpecialization = SWBFeatureFlagProperty("AllowTargetPlatformSpecialization")
@@ -168,6 +155,4 @@ public enum SWBFeatureFlag {
     public static let useStrictLdEnvironmentBuildSetting = SWBFeatureFlagProperty("UseStrictLdEnvironmentBuildSetting", defaultValue: false)
 
     public static let enableCacheMetricsLogs = SWBFeatureFlagProperty("EnableCacheMetricsLogs", defaultValue: false)
-
-    public static let enableAppSandboxConflictingValuesEmitsWarning = SWBFeatureFlagProperty("AppSandboxConflictingValuesEmitsWarning", defaultValue: true)
 }
