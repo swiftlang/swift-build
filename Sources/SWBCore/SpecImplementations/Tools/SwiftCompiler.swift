@@ -1712,11 +1712,19 @@ public final class SwiftCompilerSpec : CompilerSpec, SpecIdentifierType, SwiftDi
             }()
             if enabledCASSandbox {
                 // FIXME: On linux the compiler gets `-sdk /`, need to deal with escaping the required contents.
-                for pathToEscape in [BuiltinMacros.DEVELOPER_DIR, BuiltinMacros.MODULE_CACHE_DIR] {
-                    let path = cbc.scope.evaluate(pathToEscape)
+                var escapedPaths: [Path] = []
+                let pathsToEscape = [
+                    cbc.scope.evaluate(BuiltinMacros.DEVELOPER_DIR),
+                    cbc.scope.evaluate(BuiltinMacros.MODULE_CACHE_DIR),
+                ] + cbc.producer.toolchains.map(\.path)
+                for path in pathsToEscape {
                     guard !path.isEmpty && !path.isRoot else {
                         continue
                     }
+                    guard !escapedPaths.contains(where: { $0.isAncestorOrEqual(of: path) }) else {
+                        continue
+                    }
+                    escapedPaths.append(path)
                     args += ["-cas-fs-escape", path.str]
                 }
             }
