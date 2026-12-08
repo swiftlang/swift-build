@@ -2423,12 +2423,13 @@ fileprivate struct ClangCompilationCachingTests: CoreBasedTests {
 
             // Ignore output for plugin CAS since it may not yet support validation.
             let validatedSuccessfully = usePlugin ? nil : ByteString("validated successfully\n")
+            let validatedSkipped = usePlugin ? nil : ByteString("validation skipped\n")
             try await checkBuild(validatedSuccessfully, validatedSuccessfully)
             // The second build should not require validation.
-            try await checkBuild("validation skipped\n", validatedSuccessfully)
+            try await checkBuild(validatedSkipped, validatedSuccessfully)
             // Including clean builds.
             try await tester.checkBuild(runDestination: .macOS, buildCommand: .cleanBuildFolder(style: .regular), body: { _ in })
-            try await checkBuild("validation skipped\n", validatedSuccessfully)
+            try await checkBuild(validatedSkipped, validatedSuccessfully)
         }
     }
 
