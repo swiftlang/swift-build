@@ -874,6 +874,11 @@ public class TaskProducerContext: StaleFileRemovalContext, BuildFileResolution
                 return false
             }
 
+            // Metal files compile into a metallib, not into object files, so they don't contribute to a linked Mach-O either.
+            if buildFile.fileType.identifier == "sourcecode.metal" {
+                return false
+            }
+
             return true
         }.count > 0 || scope.generatesAppleGenericVersioningFile(context) || scope.generatesKernelExtensionModuleInfoFile(context, settings, sourcesBuildPhase)
 
