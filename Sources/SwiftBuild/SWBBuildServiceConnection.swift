@@ -428,7 +428,7 @@ extension SWBBuildServiceConnection {
         headerData.append(data)
 
         // Enqueue the header followed by the payload to be written.
-        _stdinMessages.yield(Array(headerData))
+        _stdinMessages.yield(headerData.bytes())
     }
 
     /// Closes the specified channel.  The channel must be one that has already been opened using the `openChannel(messageHandler:)` method, and it must not already have been closed again.  Any messages received on the channel (including any that are waiting to be processed) after this call will result in an error.
@@ -640,6 +640,14 @@ extension SWBBuildServiceConnection.State {
             return .encodingIPCErrorStringUsingMsgPack("The Xcode build system has terminated due to an error. Build again to continue.")
         case .crashed:
             return .encodingIPCErrorStringUsingMsgPack("The Xcode build system has crashed. Build again to continue.")
+        }
+    }
+}
+
+extension SWBDispatchData {
+    func bytes() -> [UInt8] {
+        [UInt8](unsafeUninitializedCapacity: count) { buffer, initializedCount in
+            initializedCount = copyBytes(to: buffer)
         }
     }
 }
