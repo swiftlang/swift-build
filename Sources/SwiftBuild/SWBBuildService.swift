@@ -111,7 +111,7 @@ public final class SWBBuildService: Sendable {
         // Deserialize the message.
         //
         // FIXME: Shouldn't need to copy here.
-        let deserializer = MsgPackDeserializer(ByteString(Array(data)))
+        let deserializer = MsgPackDeserializer(ByteString(data.bytes()))
         do {
             return try (deserializer.deserialize() as IPCMessage).message
         } catch {
@@ -138,7 +138,7 @@ public final class SWBBuildService: Sendable {
             // Deserialize the message.
             //
             // FIXME: Shouldn't need to copy here.
-            let deserializer = MsgPackDeserializer(ByteString(Array(data)))
+            let deserializer = MsgPackDeserializer(ByteString(data.bytes()))
             do {
                 let wrapper: IPCMessage = try deserializer.deserialize()
                 block(channel, wrapper.message)
