@@ -98,9 +98,10 @@ public final class GenericCachingTaskAction: TaskAction {
         // Ingest the inputs
         let cacheKey: CacheKey
         let keyObjectID: ToolchainDataID
+        let inputIDs: [ToolchainDataID]
         var cacheHitToVerify: (id: ToolchainDataID, value: CachedValue)? = nil
         do {
-            let inputIDs = try await task.inputPaths.concurrentMap(maximumParallelism: 10) {
+            inputIDs = try await task.inputPaths.concurrentMap(maximumParallelism: 10) {
                 try await CASFSNode.import(path: $0, fs: executionDelegate.fs, cas: cas)
             }
             cacheKey = CacheKey(commandLine: task.commandLine, environmentBindings: task.environment, workingDirectory: task.workingDirectory, version: Self.version, inputIDs: inputIDs)
@@ -158,10 +159,12 @@ public final class GenericCachingTaskAction: TaskAction {
                     }
                 }
                 var inputRemappings: [Path: Path] = [:]
-                for (number, input) in task.inputPaths.enumerated() {
+                var inputExports: [(destination: Path, id: ToolchainDataID)] = []
+                for (number, (input, inputID)) in zip(task.inputPaths, inputIDs).enumerated() {
                     let remappedPath = sandboxDirectory.join("inputs/\(number)/").join(input.withoutTrailingSlash().basename)
                     try executionDelegate.fs.createDirectory(remappedPath.dirname, recursive: true)
                     inputRemappings[input.normalize()] = remappedPath
+                    inputExports.append((remappedPath, inputID))
                 }
                 var outputRemappings: [Path: Path] = [:]
                 var postExecutionCopies: [(Path, Path)] = []
@@ -208,10 +211,11 @@ public final class GenericCachingTaskAction: TaskAction {
                 let sandboxArgs = enableTaskSandboxEnforcement ? try Self.prepareSandboxEnforcementArgs(sandboxDirectory: sandboxDirectory, developerDirectory: developerDirectory, executionDelegate: executionDelegate) : []
 
                 try await withThrowingTaskGroup(of: Void.self) { group in
-                    for (source, destination) in inputRemappings {
+                    for (destination, inputID) in inputExports {
                         group.addTask {
-                            try executionDelegate.fs.copy(source, to: destination)
-                            emitCacheDebuggingRemark("copying input \(source) to \(destination)")
+                            let node = try await CASFSNode.load(id: inputID, cas: cas)
+                            try await node.export(at: destination, fs: executionDelegate.fs, cas: cas)
+                            emitCacheDebuggingRemark("exporting input \(cas.printID(inputID)) to \(destination)")
                         }
                     }
                     try await group.waitForAll()
