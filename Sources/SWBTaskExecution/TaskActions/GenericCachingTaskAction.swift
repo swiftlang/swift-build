@@ -129,6 +129,8 @@ public final class GenericCachingTaskAction: TaskAction {
                         for (outputPath, outputID) in zip(task.outputPaths, cacheHit.outputRefs) {
                             group.addTask {
                                 let node = try await CASFSNode.load(id: outputID, cas: cas)
+                                let outputPath = outputPath.withoutTrailingSlash()
+                                Self.removeExistingOutput(at: outputPath, fs: executionDelegate.fs)
                                 try await node.export(at: outputPath, fs: executionDelegate.fs, cas: cas)
                             }
                         }
@@ -229,11 +231,7 @@ public final class GenericCachingTaskAction: TaskAction {
                         for copy in postExecutionCopies {
                             group.addTask {
                                 emitCacheDebuggingRemark("copying output \(copy.0.str) to \(copy.1.str)")
-                                if executionDelegate.fs.isDirectory(copy.1) {
-                                    try? executionDelegate.fs.removeDirectory(copy.1)
-                                } else {
-                                    try? executionDelegate.fs.remove(copy.1)
-                                }
+                                Self.removeExistingOutput(at: copy.1, fs: executionDelegate.fs)
                                 try executionDelegate.fs.copy(copy.0, to: copy.1)
                             }
                         }
@@ -293,6 +291,14 @@ public final class GenericCachingTaskAction: TaskAction {
         }
 
         return executionResult
+    }
+
+    private static func removeExistingOutput(at path: Path, fs: any FSProxy) {
+        if fs.isDirectory(path) {
+            try? fs.removeDirectory(path)
+        } else {
+            try? fs.remove(path)
+        }
     }
 
     static func prepareSandboxEnforcementArgs(sandboxDirectory: Path, developerDirectory: Path, executionDelegate: any TaskExecutionDelegate) throws -> [String] {
