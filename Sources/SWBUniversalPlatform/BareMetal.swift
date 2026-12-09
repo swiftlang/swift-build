@@ -31,7 +31,9 @@ struct BareMetalPlatformExtension: PlatformInfoExtension {
     }
 
     func platformName(triple: LLVMTriple) -> String? {
-        if triple.system == "none" {
+        // Bare-metal Mach-O targets (armv7em-apple-none-macho) use the none-macho platform, which the Apple platform plugin provides.
+        let isMachO = triple.vendor == "apple" && triple.environment == "macho"
+        if triple.system == "none" && !isMachO {
             return "none"
         }
 

@@ -885,6 +885,7 @@ public final class BuiltinMacros {
     public static let LD_ENTRY_POINT = BuiltinMacros.declareStringMacro("LD_ENTRY_POINT")
     public static let LD_EXPORT_SYMBOLS = BuiltinMacros.declareBooleanMacro("LD_EXPORT_SYMBOLS")
     public static let LD_EXPORT_GLOBAL_SYMBOLS = BuiltinMacros.declareBooleanMacro("LD_EXPORT_GLOBAL_SYMBOLS")
+    public static let TESTABILITY_EXPORTS_GLOBAL_SYMBOLS = BuiltinMacros.declareBooleanMacro("TESTABILITY_EXPORTS_GLOBAL_SYMBOLS")
     public static let LD_LTO_OBJECT_FILE = BuiltinMacros.declarePathMacro("LD_LTO_OBJECT_FILE")
     public static let LD_NO_PIE = BuiltinMacros.declareBooleanMacro("LD_NO_PIE")
     public static let PRELINK_TOOL = BuiltinMacros.declareStringMacro("PRELINK_TOOL")
@@ -2096,6 +2097,7 @@ public final class BuiltinMacros {
         LD_ENTITLEMENTS_SECTION_DER,
         LD_EXPORT_SYMBOLS,
         LD_EXPORT_GLOBAL_SYMBOLS,
+        TESTABILITY_EXPORTS_GLOBAL_SYMBOLS,
         LD_LTO_OBJECT_FILE,
         LD_NO_PIE,
         LD_RUNPATH_SEARCH_PATHS,

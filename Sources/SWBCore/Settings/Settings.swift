@@ -2853,7 +2853,9 @@ private class SettingsBuilder: ProjectMatchLookup, TripleLookup {
             }
 
             let imageFormat: ImageFormat
-            if variant.buildVersionPlatformID != nil {
+            if let declaredImageFormat = variant.imageFormat {
+                imageFormat = declaredImageFormat
+            } else if variant.buildVersionPlatformID != nil {
                 imageFormat = .macho
             } else if variant.llvmTargetTripleSys == "windows" {
                 imageFormat = .pe
@@ -5053,7 +5055,8 @@ private class SettingsBuilder: ProjectMatchLookup, TripleLookup {
                 // with lld, -r and --export-dynamic may not be used together, but this is assumed to be a generally nonsensical combination even if other linkers like gold don't necessarily error out
                 exportGlobalSymbols = false
             } else {
-                exportGlobalSymbols = true
+                // Platforms without a test host or dynamic loader to look symbols up in set TESTABILITY_EXPORTS_GLOBAL_SYMBOLS to NO.
+                exportGlobalSymbols = scope.evaluate(BuiltinMacros.TESTABILITY_EXPORTS_GLOBAL_SYMBOLS)
             }
 
             table.push(BuiltinMacros.GCC_SYMBOLS_PRIVATE_EXTERN, literal: false)
