@@ -604,6 +604,11 @@
                 DefaultValue = NO;
             },
             {
+                Name = "TESTABILITY_EXPORTS_GLOBAL_SYMBOLS";
+                Type = Boolean;
+                DefaultValue = YES;
+            },
+            {
                 Name = "SWIFTC_LD_EXPORT_GLOBAL_SYMBOLS";
                 Type = Boolean;
                 DefaultValue = "$(LD_EXPORT_GLOBAL_SYMBOLS)";
