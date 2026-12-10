@@ -16,6 +16,7 @@ import Foundation
 @_spi(Testing) import SWBUtil
 import SWBBuildSystem
 import SWBCore
+import SWBTaskExecution
 import SWBTestSupport
 
 @Suite(.disabled(if: getEnvironmentVariable("CI")?.isEmpty == false, "tests run too slowly in CI"), .requireXcode16())
@@ -395,6 +396,80 @@ fileprivate struct GenericTaskCachingTests: CoreBasedTests {
                 results.checkTaskExists(.matchRuleType("CompileAssetCatalogVariant"))
                 results.checkRemark(.prefix("replaying cache hit"))
                 results.checkNoErrors()
+            }
+        }
+    }
+
+    @Test(.requireSDKs(.macOS), .requireHostOS(.macOS))
+    func replayReplacesExistingOutputs() async throws {
+        try await withTemporaryDirectory { tmpDir in
+            let testProject = TestProject(
+                "aProject",
+                sourceRoot: tmpDir,
+                groupTree: TestGroup(
+                    "SomeFiles",
+                    children: [
+                        TestFile("Assets.xcassets"),
+                    ]),
+                buildConfigurations: [
+                    TestBuildConfiguration(
+                        "Debug",
+                        buildSettings: [
+                            "SDKROOT": "macosx",
+                            "CODE_SIGNING_ALLOWED": "NO",
+                            "GENERATE_INFOPLIST_FILE": "YES",
+                            "PRODUCT_NAME": "$(TARGET_NAME)",
+                            "VERSIONING_SYSTEM": "apple-generic",
+                            "DSTROOT": tmpDir.join("dstroot").str,
+                            "ENABLE_GENERIC_TASK_CACHING": "YES",
+                            "GENERIC_TASK_CACHE_ENABLE_DIAGNOSTIC_REMARKS": "YES",
+                        ]),
+                ],
+                targets: [
+                    TestStandardTarget(
+                        "FrameworkTarget",
+                        type: .framework,
+                        buildPhases: [
+                            TestResourcesBuildPhase([
+                                TestBuildFile("Assets.xcassets"),
+                            ]),
+                        ]
+                    ),
+                ])
+
+            let core = try await getCore()
+            let tester = try await BuildOperationTester(core, testProject, simulated: false)
+            let SRCROOT = tester.workspace.projects[0].sourceRoot
+            try await localFS.writeAssetCatalog(SRCROOT.join("Assets.xcassets"))
+
+            var outputFiles: [Path] = []
+            try await tester.checkBuild(parameters: BuildParameters(configuration: "Debug", overrides: ["CCHROOT": tmpDir.join("cchroot").str]), runDestination: .macOS) { results in
+                outputFiles = results.getTasks(.matchRuleType("CompileAssetCatalogVariant")).flatMap { $0.outputPaths }.filter { $0.basename.hasPrefix("assetcatalog_generated_info.plist") }
+                results.checkRemark(.prefix("caching result"))
+                results.checkNoErrors()
+            }
+            #expect(!outputFiles.isEmpty)
+
+            // Replace the outputs with symlinks to a file outside the build. Replaying the cached result must replace the symlinks rather than write through them.
+            let victim = tmpDir.join("victim.txt")
+            try localFS.write(victim, contents: "victim")
+            for file in outputFiles {
+                try localFS.remove(file)
+                try localFS.symlink(file, target: victim)
+            }
+
+            try tester.fs.touch(SRCROOT.join("Assets.xcassets"))
+
+            try await tester.checkBuild(parameters: BuildParameters(configuration: "Debug", overrides: ["CCHROOT": tmpDir.join("cchroot").str]), runDestination: .macOS) { results in
+                results.checkTaskExists(.matchRuleType("CompileAssetCatalogVariant"))
+                results.checkRemark(.prefix("replaying cache hit"))
+                results.checkNoErrors()
+            }
+
+            #expect(try localFS.read(victim) == "victim")
+            for file in outputFiles {
+                #expect(!localFS.isSymlink(file))
+                #expect(localFS.exists(file))
             }
         }
     }
