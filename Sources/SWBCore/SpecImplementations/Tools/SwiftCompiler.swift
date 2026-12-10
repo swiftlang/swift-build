@@ -3269,7 +3269,6 @@ public final class SwiftCompilerSpec : CompilerSpec, SpecIdentifierType, SwiftDi
                 let diagnosticsFilePath = objectFileDir.join(objectFilePrefix + ".dia")
                 fileMapEntry.diagnostics = diagnosticsFilePath.str
 
-                // An explicit SWIFT_SERIALIZE_DIAGNOSTICS_SARIF_PATH takes precedence over derived paths.
                 if cbc.scope.evaluate(BuiltinMacros.SWIFT_EMIT_SARIF_DIAGNOSTICS) && cbc.scope.evaluate(BuiltinMacros.SWIFT_SERIALIZE_DIAGNOSTICS_SARIF_PATH).isEmpty {
                     // The SARIF diagnostics file.
                     fileMapEntry.sarifDiagnostics = objectFileDir.join(objectFilePrefix + ".sarif").str
@@ -3325,7 +3324,6 @@ public final class SwiftCompilerSpec : CompilerSpec, SpecIdentifierType, SwiftDi
                 let diagnosticsFilePath = objectFileDir.join(primarySwiftBaseName + ".dia")
                 fileMapEntry.diagnostics = diagnosticsFilePath.str
 
-                // An explicit SWIFT_SERIALIZE_DIAGNOSTICS_SARIF_PATH takes precedence over derived paths.
                 if cbc.scope.evaluate(BuiltinMacros.SWIFT_EMIT_SARIF_DIAGNOSTICS) && cbc.scope.evaluate(BuiltinMacros.SWIFT_SERIALIZE_DIAGNOSTICS_SARIF_PATH).isEmpty {
                     // The SARIF diagnostics file.
                     fileMapEntry.sarifDiagnostics = objectFileDir.join(primarySwiftBaseName + ".sarif").str
@@ -3383,7 +3381,6 @@ public final class SwiftCompilerSpec : CompilerSpec, SpecIdentifierType, SwiftDi
                 let diagnosticsFilePath = objectFileDir.join(primarySwiftBaseName + ".dia")
                 fileMapEntry.diagnostics = diagnosticsFilePath.str
 
-                // An explicit SWIFT_SERIALIZE_DIAGNOSTICS_SARIF_PATH takes precedence over derived paths.
                 if cbc.scope.evaluate(BuiltinMacros.SWIFT_EMIT_SARIF_DIAGNOSTICS) && cbc.scope.evaluate(BuiltinMacros.SWIFT_SERIALIZE_DIAGNOSTICS_SARIF_PATH).isEmpty {
                     // The SARIF diagnostics file.
                     fileMapEntry.sarifDiagnostics = objectFileDir.join(primarySwiftBaseName + ".sarif").str
