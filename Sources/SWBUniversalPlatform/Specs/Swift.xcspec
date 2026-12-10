@@ -1150,6 +1150,21 @@
                 DefaultValue = "$(PER_SLICE_OBJECT_FILE_DIR)/$(SWIFT_MODULE_NAME)-linker-args.resp";
             },
             {
+                Name = "SWIFT_EMIT_SARIF_DIAGNOSTICS";
+                Type = Boolean;
+                DefaultValue = NO;
+                CommandLineArgs = {
+                    YES = ( "-serialize-diagnostics-sarif" );
+                    NO  = ();
+                };
+            },
+            {
+                Name = "SWIFT_SERIALIZE_DIAGNOSTICS_SARIF_PATH";
+                Type = Path;
+                DefaultValue = "";
+                CommandLineFlag = "-serialize-diagnostics-sarif-path";
+            },
+            {
                 Name = "SWIFT_SERIALIZE_DEBUGGING_OPTIONS";
                 Type = Boolean;
                 DefaultValue = YES;
