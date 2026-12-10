@@ -6602,6 +6602,10 @@ fileprivate struct SwiftTaskConstructionTests: CoreBasedTests {
             results.checkTarget("AppTarget") { target in
                 results.checkTask(.matchTarget(target), .matchRuleType("SwiftDriver Compilation")) { task in
                     task.checkCommandLineContains(["-serialize-diagnostics-sarif"])
+                    task.checkOutputs(contain: [
+                        .path("\(SRCROOT)/build/aProject.build/Debug/AppTarget.build/Objects-normal/\(results.runDestinationTargetArchitecture)/File1.sarif"),
+                        .path("\(SRCROOT)/build/aProject.build/Debug/AppTarget.build/Objects-normal/\(results.runDestinationTargetArchitecture)/File2.sarif"),
+                    ])
                 }
 
                 results.checkWriteAuxiliaryFileTask(.matchTarget(target), .matchRule(["WriteAuxiliaryFile", "\(SRCROOT)/build/aProject.build/Debug/AppTarget.build/Objects-normal/\(results.runDestinationTargetArchitecture)/AppTarget-OutputFileMap.json"])) { task, contents in
@@ -6675,6 +6679,7 @@ fileprivate struct SwiftTaskConstructionTests: CoreBasedTests {
             results.checkTarget("AppTarget") { target in
                 results.checkTask(.matchTarget(target), .matchRuleType("SwiftDriver Compilation")) { task in
                     task.checkCommandLineContains(["-serialize-diagnostics-sarif-path", "/tmp/out/diag.sarif"])
+                    task.checkOutputs(contain: [.path("/tmp/out/diag.sarif")])
                 }
 
                 results.checkWriteAuxiliaryFileTask(.matchTarget(target), .matchRule(["WriteAuxiliaryFile", "\(SRCROOT)/build/aProject.build/Debug/AppTarget.build/Objects-normal/\(results.runDestinationTargetArchitecture)/AppTarget-OutputFileMap.json"])) { task, contents in
@@ -6736,6 +6741,7 @@ fileprivate struct SwiftTaskConstructionTests: CoreBasedTests {
             results.checkTarget("AppTarget") { target in
                 results.checkTask(.matchTarget(target), .matchRuleType("SwiftDriver Compilation")) { task in
                     task.checkCommandLineDoesNotContain("-serialize-diagnostics-sarif")
+                    #expect(!task.outputs.contains(where: { $0.path.fileExtension == "sarif" }))
                 }
 
                 results.checkWriteAuxiliaryFileTask(.matchTarget(target), .matchRule(["WriteAuxiliaryFile", "\(SRCROOT)/build/aProject.build/Debug/AppTarget.build/Objects-normal/\(results.runDestinationTargetArchitecture)/AppTarget-OutputFileMap.json"])) { task, contents in

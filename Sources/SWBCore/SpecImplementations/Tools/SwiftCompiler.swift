@@ -2130,6 +2130,30 @@ public final class SwiftCompilerSpec : CompilerSpec, SpecIdentifierType, SwiftDi
                 }
             }
 
+            // Add SARIF diagnostics outputs to extra compilation outputs. These must match the paths in the output file map, or the explicit path passed on the command line.
+            let explicitSarifPath = cbc.scope.evaluate(BuiltinMacros.SWIFT_SERIALIZE_DIAGNOSTICS_SARIF_PATH)
+            if (emitSarifDiagnostics || !explicitSarifPath.isEmpty) && compilationMode.compileSources {
+                var sarifOutputPaths = [Path]()
+                if !explicitSarifPath.isEmpty {
+                    sarifOutputPaths.append(explicitSarifPath)
+                } else if isUsingWholeModuleOptimization {
+                    let primarySwiftBaseName = cbc.scope.evaluate(BuiltinMacros.TARGET_NAME) + compilationMode.moduleBaseNameSuffix + "-primary"
+                    sarifOutputPaths.append(objectFileDir.join(primarySwiftBaseName + ".sarif"))
+                } else {
+                    for input in cbc.inputs {
+                        sarifOutputPaths.append(SwiftCompilerSpec.objectFileDirOutput(input: input, moduleBaseNameSuffix: compilationMode.moduleBaseNameSuffix,
+                                                                                      objectFileDir: objectFileDir, fileExtension: ".sarif"))
+                    }
+                }
+                let sarifFileType = cbc.producer.lookupFileType(identifier: "text.json.sarif")
+                for sarifOutputPath in sarifOutputPaths {
+                    extraOutputPaths.append(sarifOutputPath)
+                    if let sarifFileType {
+                        delegate.declareOutput(FileToBuild(absolutePath: sarifOutputPath, fileType: sarifFileType))
+                    }
+                }
+            }
+
             // Add additional input paths.
             extraInputPaths.append(contentsOf: headerSearchPaths.inputPaths)
 
