@@ -356,14 +356,15 @@ fileprivate struct DebugInformationTests: CoreBasedTests {
                         TestSourcesBuildPhase(["main.c"])]),
             ])
         let tester = try await TaskConstructionTester(getCore(), testProject)
+        let objroot = tester.workspace.projects[0].sourceRoot.join("build").str
 
         let buildParameters = BuildParameters(configuration: "Debug")
 
         await tester.checkBuild(buildParameters, runDestination: .macOS) { results in
             results.checkTask(.matchRuleType("GenerateDSYMFile"), .matchRuleItemBasename("CoreFoo")) { task in
                 results.checkNoDiagnostics()
-                // Ensure PATH is set in the dsymutil environment.
-                task.checkEnvironment(["PATH": .any])
+                // Ensure PATH is set in the dsymutil environment, and that its temporary directory is in the build directory.
+                task.checkEnvironment(["PATH": .any, "TMPDIR": .equal(objroot)])
             }
         }
     }
