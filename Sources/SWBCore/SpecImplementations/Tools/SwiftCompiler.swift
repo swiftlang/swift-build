@@ -134,6 +134,7 @@ public struct SwiftSourceFileIndexingInfo: SourceFileIndexingInfo {
     private static let removeFlags: Set<ByteString> = [
         "-emit-dependencies",
         "-serialize-diagnostics",
+        "-serialize-diagnostics-sarif",
         "-incremental",
         "-incremental-dependency-scan",
         "-parseable-output",
@@ -159,7 +160,8 @@ public struct SwiftSourceFileIndexingInfo: SourceFileIndexingInfo {
         "-emit-module-interface-path",
         "-emit-private-module-interface-path",
         "-emit-package-module-interface-path",
-        "-emit-objc-header-path"
+        "-emit-objc-header-path",
+        "-serialize-diagnostics-sarif-path"
     ]
     private static let removeFrontendFlags: Set<ByteString> = [
         "-experimental-skip-non-inlinable-function-bodies",
@@ -191,6 +193,7 @@ public struct SwiftSourceFileIndexingInfo: SourceFileIndexingInfo {
     private static let newDriverArgs: Set<ByteString> = [
         "-emit-module-serialize-diagnostics-path",
         "-dependency-scan-serialize-diagnostics-path",
+        "-dependency-scan-serialize-diagnostics-sarif-path",
         "-emit-module-dependencies-path",
         "-emit-digester-baseline-path",
         "-compare-to-baseline-path",
@@ -1756,12 +1759,19 @@ public final class SwiftCompilerSpec : CompilerSpec, SpecIdentifierType, SwiftDi
             // Instruct the compiler to serialize diagnostics.
             args.append("-serialize-diagnostics")
 
+            let emitSarifDiagnostics = cbc.scope.evaluate(BuiltinMacros.SWIFT_EMIT_SARIF_DIAGNOSTICS)
+
             let scannerDiagnosticsPath: Path?
             if explicitModuleBuildEnabled {
                 let diagnosticsPath = Path(moduleFilePath.withoutSuffix + "-dependency-scan.dia")
                 scannerDiagnosticsPath = diagnosticsPath
                 args.append(contentsOf: ["-dependency-scan-serialize-diagnostics-path", diagnosticsPath.str])
                 moduleOutputPaths.append(diagnosticsPath)
+                if emitSarifDiagnostics {
+                    let sarifPath = Path(moduleFilePath.withoutSuffix + "-dependency-scan.sarif")
+                    args.append(contentsOf: ["-dependency-scan-serialize-diagnostics-sarif-path", sarifPath.str])
+                    moduleOutputPaths.append(sarifPath)
+                }
             } else {
                 scannerDiagnosticsPath = nil
             }
@@ -3259,6 +3269,12 @@ public final class SwiftCompilerSpec : CompilerSpec, SpecIdentifierType, SwiftDi
                 let diagnosticsFilePath = objectFileDir.join(objectFilePrefix + ".dia")
                 fileMapEntry.diagnostics = diagnosticsFilePath.str
 
+                // An explicit SWIFT_SERIALIZE_DIAGNOSTICS_SARIF_PATH takes precedence over derived paths.
+                if cbc.scope.evaluate(BuiltinMacros.SWIFT_EMIT_SARIF_DIAGNOSTICS) && cbc.scope.evaluate(BuiltinMacros.SWIFT_SERIALIZE_DIAGNOSTICS_SARIF_PATH).isEmpty {
+                    // The SARIF diagnostics file.
+                    fileMapEntry.sarifDiagnostics = objectFileDir.join(objectFilePrefix + ".sarif").str
+                }
+
                 if await shouldEmitMakeStyleDependencies(cbc.producer, cbc.scope, delegate: delegate) {
                     // The dependencies file, used to discover implicit dependencies.  This file will be in Makefile format.
                     let dependenciesFilePath = objectFileDir.join(objectFilePrefix + ".d")
@@ -3309,9 +3325,20 @@ public final class SwiftCompilerSpec : CompilerSpec, SpecIdentifierType, SwiftDi
                 let diagnosticsFilePath = objectFileDir.join(primarySwiftBaseName + ".dia")
                 fileMapEntry.diagnostics = diagnosticsFilePath.str
 
+                // An explicit SWIFT_SERIALIZE_DIAGNOSTICS_SARIF_PATH takes precedence over derived paths.
+                if cbc.scope.evaluate(BuiltinMacros.SWIFT_EMIT_SARIF_DIAGNOSTICS) && cbc.scope.evaluate(BuiltinMacros.SWIFT_SERIALIZE_DIAGNOSTICS_SARIF_PATH).isEmpty {
+                    // The SARIF diagnostics file.
+                    fileMapEntry.sarifDiagnostics = objectFileDir.join(primarySwiftBaseName + ".sarif").str
+                }
+
                 // The diagnostics file for emit-module jobs.
                 let emitModuleDiagnosticsFilePath = objectFileDir.join(primarySwiftBaseName + "-emit-module.dia")
                 fileMapEntry.emitModuleDiagnostics = emitModuleDiagnosticsFilePath.str
+
+                if cbc.scope.evaluate(BuiltinMacros.SWIFT_EMIT_SARIF_DIAGNOSTICS) {
+                    // The SARIF diagnostics file for emit-module jobs.
+                    fileMapEntry.emitModuleSarifDiagnostics = objectFileDir.join(primarySwiftBaseName + "-emit-module.sarif").str
+                }
 
                 if await shouldEmitMakeStyleDependencies(cbc.producer, cbc.scope, delegate: delegate) {
                     // The dependency file for emit-module jobs.
@@ -3356,9 +3383,20 @@ public final class SwiftCompilerSpec : CompilerSpec, SpecIdentifierType, SwiftDi
                 let diagnosticsFilePath = objectFileDir.join(primarySwiftBaseName + ".dia")
                 fileMapEntry.diagnostics = diagnosticsFilePath.str
 
+                // An explicit SWIFT_SERIALIZE_DIAGNOSTICS_SARIF_PATH takes precedence over derived paths.
+                if cbc.scope.evaluate(BuiltinMacros.SWIFT_EMIT_SARIF_DIAGNOSTICS) && cbc.scope.evaluate(BuiltinMacros.SWIFT_SERIALIZE_DIAGNOSTICS_SARIF_PATH).isEmpty {
+                    // The SARIF diagnostics file.
+                    fileMapEntry.sarifDiagnostics = objectFileDir.join(primarySwiftBaseName + ".sarif").str
+                }
+
                 // The diagnostics file for emit-module jobs.
                 let emitModuleDiagnosticsFilePath = objectFileDir.join(primarySwiftBaseName + "-emit-module.dia")
                 fileMapEntry.emitModuleDiagnostics = emitModuleDiagnosticsFilePath.str
+
+                if cbc.scope.evaluate(BuiltinMacros.SWIFT_EMIT_SARIF_DIAGNOSTICS) {
+                    // The SARIF diagnostics file for emit-module jobs.
+                    fileMapEntry.emitModuleSarifDiagnostics = objectFileDir.join(primarySwiftBaseName + "-emit-module.sarif").str
+                }
 
                 if await shouldEmitMakeStyleDependencies(cbc.producer, cbc.scope, delegate: delegate) {
                     // The dependency file for emit-module jobs.
@@ -3663,7 +3701,8 @@ public final class SwiftCompilerSpec : CompilerSpec, SpecIdentifierType, SwiftDi
             "-emit-localized-strings-path",
             "-pch-output-dir",
             "-const-gather-protocols-list",
-            "-dependency-scan-serialize-diagnostics-path"
+            "-dependency-scan-serialize-diagnostics-path",
+            "-dependency-scan-serialize-diagnostics-sarif-path"
         ] {
             removeWithParameter(arg)
         }
@@ -4155,6 +4194,8 @@ struct SwiftOutputFileMap: Codable {
         var llvmBitcode: String?
         var remap: String?
         var diagnostics: String?
+        var sarifDiagnostics: String?
+        var emitModuleSarifDiagnostics: String?
         var emitModuleDiagnostics: String?
         var dependencies: String?
         var emitModuleDependencies: String?
@@ -4172,6 +4213,8 @@ struct SwiftOutputFileMap: Codable {
             case llvmBitcode = "llvm-bc"
             case remap
             case diagnostics
+            case sarifDiagnostics = "sarif-diagnostics"
+            case emitModuleSarifDiagnostics = "emit-module-sarif-diagnostics"
             case emitModuleDiagnostics = "emit-module-diagnostics"
             case dependencies
             case emitModuleDependencies = "emit-module-dependencies"

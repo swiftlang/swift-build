@@ -6558,6 +6558,203 @@ fileprivate struct SwiftTaskConstructionTests: CoreBasedTests {
     }
 
     @Test(.requireSDKs(.macOS))
+    func swiftSarifDiagnosticsEnabled() async throws {
+        let swiftCompilerPath = try await self.swiftCompilerPath
+        let swiftVersion = try await self.swiftVersion
+
+        let testProject = TestProject(
+            "aProject",
+            groupTree: TestGroup(
+                "SomeFiles",
+                children: [
+                    TestFile("File1.swift"),
+                    TestFile("File2.swift"),
+                ]
+            ),
+            buildConfigurations: [
+                TestBuildConfiguration(
+                    "Debug",
+                    buildSettings: [
+                        "GENERATE_INFOPLIST_FILE": "YES",
+                        "PRODUCT_NAME": "$(TARGET_NAME)",
+                        "SWIFT_EXEC": swiftCompilerPath.str,
+                        "SWIFT_VERSION": swiftVersion,
+                        "SWIFT_EMIT_SARIF_DIAGNOSTICS": "YES",
+                    ]
+                )
+            ],
+            targets: [
+                TestStandardTarget(
+                    "AppTarget",
+                    type: .application,
+                    buildPhases: [
+                        TestSourcesBuildPhase(["File1.swift", "File2.swift"]),
+                    ]
+                )
+            ]
+        )
+
+        let core = try await getCore()
+        let tester = try TaskConstructionTester(core, testProject)
+        let SRCROOT = tester.workspace.projects[0].sourceRoot.str
+
+        await tester.checkBuild(runDestination: .macOS) { results in
+            results.checkTarget("AppTarget") { target in
+                results.checkTask(.matchTarget(target), .matchRuleType("SwiftDriver Compilation")) { task in
+                    task.checkCommandLineContains(["-serialize-diagnostics-sarif"])
+                }
+
+                results.checkWriteAuxiliaryFileTask(.matchTarget(target), .matchRule(["WriteAuxiliaryFile", "\(SRCROOT)/build/aProject.build/Debug/AppTarget.build/Objects-normal/\(results.runDestinationTargetArchitecture)/AppTarget-OutputFileMap.json"])) { task, contents in
+                    guard let plist = try? PropertyList.fromJSONData(contents),
+                          let dict = plist.dictValue else {
+                        Issue.record("could not parse output file map")
+                        return
+                    }
+
+                    for filename in ["File1", "File2"] {
+                        guard let fileDict = dict["\(SRCROOT)/\(filename).swift"]?.dictValue else {
+                            Issue.record("missing entry for \(filename).swift")
+                            continue
+                        }
+                        #expect(fileDict["sarif-diagnostics"]?.stringValue?.hasSuffix("\(filename).sarif") == true,
+                               "Expected sarif-diagnostics entry for \(filename).swift")
+                        // The binary diagnostics file must still be emitted alongside SARIF.
+                        #expect(fileDict["diagnostics"]?.stringValue?.hasSuffix("\(filename).dia") == true)
+                    }
+
+                    // The global entry carries the emit-module SARIF log.
+                    #expect(dict[""]?.dictValue?["emit-module-sarif-diagnostics"]?.stringValue?.hasSuffix("-emit-module.sarif") == true,
+                           "Expected emit-module-sarif-diagnostics entry in the global entry")
+                }
+            }
+        }
+    }
+
+    @Test(.requireSDKs(.macOS))
+    func swiftSarifDiagnosticsExplicitPath() async throws {
+        let swiftCompilerPath = try await self.swiftCompilerPath
+        let swiftVersion = try await self.swiftVersion
+
+        let testProject = TestProject(
+            "aProject",
+            groupTree: TestGroup(
+                "SomeFiles",
+                children: [
+                    TestFile("File1.swift"),
+                                    ]
+            ),
+            buildConfigurations: [
+                TestBuildConfiguration(
+                    "Debug",
+                    buildSettings: [
+                        "GENERATE_INFOPLIST_FILE": "YES",
+                        "PRODUCT_NAME": "$(TARGET_NAME)",
+                        "SWIFT_EXEC": swiftCompilerPath.str,
+                        "SWIFT_VERSION": swiftVersion,
+                        "SWIFT_EMIT_SARIF_DIAGNOSTICS": "YES",
+                        "SWIFT_SERIALIZE_DIAGNOSTICS_SARIF_PATH": "/tmp/out/diag.sarif",
+                    ]
+                )
+            ],
+            targets: [
+                TestStandardTarget(
+                    "AppTarget",
+                    type: .application,
+                    buildPhases: [
+                        TestSourcesBuildPhase(["File1.swift"]),
+                    ]
+                )
+            ]
+        )
+
+        let core = try await getCore()
+        let tester = try TaskConstructionTester(core, testProject)
+        let SRCROOT = tester.workspace.projects[0].sourceRoot.str
+
+        await tester.checkBuild(runDestination: .macOS) { results in
+            results.checkTarget("AppTarget") { target in
+                results.checkTask(.matchTarget(target), .matchRuleType("SwiftDriver Compilation")) { task in
+                    task.checkCommandLineContains(["-serialize-diagnostics-sarif-path", "/tmp/out/diag.sarif"])
+                }
+
+                results.checkWriteAuxiliaryFileTask(.matchTarget(target), .matchRule(["WriteAuxiliaryFile", "\(SRCROOT)/build/aProject.build/Debug/AppTarget.build/Objects-normal/\(results.runDestinationTargetArchitecture)/AppTarget-OutputFileMap.json"])) { task, contents in
+                    guard let plist = try? PropertyList.fromJSONData(contents),
+                          let dict = plist.dictValue else {
+                        Issue.record("could not parse output file map")
+                        return
+                    }
+
+                    // The explicit path takes precedence over the derived per-file path.
+                    #expect(dict["\(SRCROOT)/File1.swift"]?.dictValue?["sarif-diagnostics"] == nil)
+                }
+            }
+        }
+    }
+
+    @Test(.requireSDKs(.macOS))
+    func swiftSarifDiagnosticsDisabledByDefault() async throws {
+        let swiftCompilerPath = try await self.swiftCompilerPath
+        let swiftVersion = try await self.swiftVersion
+
+        let testProject = TestProject(
+            "aProject",
+            groupTree: TestGroup(
+                "SomeFiles",
+                children: [
+                    TestFile("File1.swift"),
+                    TestFile("File2.swift"),
+                ]
+            ),
+            buildConfigurations: [
+                TestBuildConfiguration(
+                    "Debug",
+                    buildSettings: [
+                        "GENERATE_INFOPLIST_FILE": "YES",
+                        "PRODUCT_NAME": "$(TARGET_NAME)",
+                        "SWIFT_EXEC": swiftCompilerPath.str,
+                        "SWIFT_VERSION": swiftVersion,
+                        // Explicitly not setting SWIFT_EMIT_SARIF_DIAGNOSTICS
+                    ]
+                )
+            ],
+            targets: [
+                TestStandardTarget(
+                    "AppTarget",
+                    type: .application,
+                    buildPhases: [
+                        TestSourcesBuildPhase(["File1.swift", "File2.swift"]),
+                    ]
+                )
+            ]
+        )
+
+        let core = try await getCore()
+        let tester = try TaskConstructionTester(core, testProject)
+        let SRCROOT = tester.workspace.projects[0].sourceRoot.str
+
+        await tester.checkBuild(runDestination: .macOS) { results in
+            results.checkTarget("AppTarget") { target in
+                results.checkTask(.matchTarget(target), .matchRuleType("SwiftDriver Compilation")) { task in
+                    task.checkCommandLineDoesNotContain("-serialize-diagnostics-sarif")
+                }
+
+                results.checkWriteAuxiliaryFileTask(.matchTarget(target), .matchRule(["WriteAuxiliaryFile", "\(SRCROOT)/build/aProject.build/Debug/AppTarget.build/Objects-normal/\(results.runDestinationTargetArchitecture)/AppTarget-OutputFileMap.json"])) { task, contents in
+                    guard let plist = try? PropertyList.fromJSONData(contents),
+                          let dict = plist.dictValue else {
+                        Issue.record("could not parse output file map")
+                        return
+                    }
+
+                    for fileDict in dict.values.compactMap({ $0.dictValue }) {
+                        #expect(fileDict["sarif-diagnostics"] == nil,
+                               "Should not have sarif-diagnostics entry when SWIFT_EMIT_SARIF_DIAGNOSTICS is not set")
+                    }
+                }
+            }
+        }
+    }
+
+    @Test(.requireSDKs(.macOS))
     func swiftSupplementaryOutputs() async throws {
         let swiftCompilerPath = try await self.swiftCompilerPath
         let swiftVersion = try await self.swiftVersion
