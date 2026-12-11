@@ -964,6 +964,7 @@ package final class TestStandardTarget: TestInternalTarget, Sendable {
         case instrumentsPackage
         case inAppPurchaseContent
         case appClip
+        case metalLibrary
 
         // This only still exists to test the deprecation error message
         case watchKit1App
@@ -1036,6 +1037,8 @@ package final class TestStandardTarget: TestInternalTarget, Sendable {
                 return "com.apple.product-type.in-app-purchase-content"
             case .appClip:
                 return "com.apple.product-type.application.on-demand-install-capable"
+            case .metalLibrary:
+                return "com.apple.product-type.metal-library"
             }
         }
 
@@ -1092,6 +1095,8 @@ package final class TestStandardTarget: TestInternalTarget, Sendable {
                 return "\(name).instrdst"
             case .inAppPurchaseContent:
                 return "\(name)"
+            case .metalLibrary:
+                return "\(name).metallib"
             }
         }
     }
