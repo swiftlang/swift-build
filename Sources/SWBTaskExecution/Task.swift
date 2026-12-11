@@ -615,7 +615,7 @@ package protocol TaskDeserializerDelegate: DeserializerDelegate {
 extension GateTask {
     /// Add the task to the given build description builder.
     func addToDescription(_ builder: BuildDescriptionBuilder) throws {
-        try builder.addPhonyCommand(self, inputs: inputs, outputs: outputs)
+        try builder.addPhonyCommand(self, inputs: inputs, outputs: outputs, scansInputsInParallel: scansInputsInParallel)
     }
 }
 

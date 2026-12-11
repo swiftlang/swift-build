@@ -1299,6 +1299,17 @@ public final class TargetTaskProducerContext: TaskProducerContext {
         return delegate.createGateTask(inputs + additionalInputsForGateTask(output: output), output: output, name: name ?? output.name, mustPrecede: mustPrecede, taskConfiguration: taskConfiguration)
     }
 
+    /// Creates a gate on the given gate nodes of the targets this target depends on, whose inputs llbuild scans in parallel.
+    ///
+    /// Unlike `createGateTask`, it doesn't add the target's start-compiling node as an input: the start-compiling gate waits on this gate, and the other start gates either list that node after this gate or don't wait on it.
+    func createTargetDependenciesGateTask(_ inputs: [any PlannedNode], output: any PlannedNode) -> any PlannedTask {
+        return delegate.createGateTask(inputs, output: output, name: output.name, mustPrecede: []) {
+            $0.forTarget = configuredTarget
+            $0.makeGate()
+            $0.scansInputsInParallel = true
+        }
+    }
+
     override func createTask(_ options: TaskOrderingOptions = [], _ builder: inout PlannedTaskBuilder) -> any PlannedTask {
         if let target = configuredTarget, globalProductPlan.targetsRequiredToBuildForIndexing.contains(target) {
             builder.preparesForIndexing = true

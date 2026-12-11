@@ -717,6 +717,9 @@ public struct PlannedTaskBuilder {
     /// Whether or not this is a gate task.
     public fileprivate(set) var isGate = false
 
+    /// Whether llbuild scans this gate's inputs in parallel instead of one at a time. Only for gates whose inputs don't rely on the scan order.
+    public var scansInputsInParallel = false
+
     public var usesExecutionInputs = false
 
     /// Allows a task to always be executed.
