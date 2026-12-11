@@ -154,7 +154,7 @@ public final class GenericCachingTaskAction: TaskAction {
         let processDelegate = TaskProcessDelegate(outputDelegate: capturingOutputDelegate)
         do {
             try executionDelegate.fs.createDirectory(sandboxDirectory, recursive: true)
-            try await withTemporaryDirectory(dir: sandboxDirectory, removeTreeOnDeinit: !preserveSandboxDirectory) { sandboxDirectory in
+            try await withTemporaryDirectory(dir: sandboxDirectory, fs: executionDelegate.fs, removeTreeOnDeinit: !preserveSandboxDirectory) { sandboxDirectory in
                 defer {
                     if preserveSandboxDirectory {
                         emitCacheDebuggingRemark("preserving sandbox directory: \(sandboxDirectory.str)")
