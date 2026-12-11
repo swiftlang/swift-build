@@ -474,6 +474,8 @@ fileprivate extension TargetDependencyResolver {
         // For items we matched using an implicit dependency, this is straightforward since we have the buildable item in the ResolvedTargetDependency's TargetDependencyReason.
         // For other items, we need to match them against the product of the target's explicit dependencies.  This is the nasty part which sort of replicates logic in the LinkageDependencyResolver, but we can't just piggy-back on that logic because not all targets have implicit dependencies enabled.
         var targetsToLinkedReferencesToProducingTargets = [ConfiguredTarget: [BuildFile.BuildableItem: ResolvedTargetDependency]]()
+        // Product names are evaluated once per dependency; evaluating them per (build file, dependency) pair is quadratic and dominates large graphs.
+        var productNamesByDependency = [ConfiguredTarget: String]()
         for configuredTarget in allTargets {
             if Task.isCancelled { break }
             guard let target = configuredTarget.target as? BuildPhaseTarget else {
@@ -496,7 +498,13 @@ fileprivate extension TargetDependencyResolver {
                             case .explicit:
                                 if let dependencyStandardTarget = dependency.target.target as? StandardTarget {
                                     // The product reference name may itself be a build setting expression, so evaluate it in the dependency's scope to obtain the concrete basename.
-                                    let productName = dependencyStandardTarget.productReference.evaluatedName(computeSettings: { buildRequestContext.getCachedSettings(dependency.target.parameters, target: dependency.target.target) })
+                                    let productName: String
+                                    if let cachedProductName = productNamesByDependency[dependency.target] {
+                                        productName = cachedProductName
+                                    } else {
+                                        productName = dependencyStandardTarget.productReference.evaluatedName(computeSettings: { buildRequestContext.getCachedSettings(dependency.target.parameters, target: dependency.target.target) })
+                                        productNamesByDependency[dependency.target] = productName
+                                    }
                                     if buildFilePath == nil {
                                         // This might be expensive, so we try to evaluate it only once per build file.
                                         buildFilePath = resolver.resolveBuildFilePath(buildFile, filePathResolver: filePathResolver, dynamicallyBuildingTargets: resolver.dynamicallyBuildingTargets)
