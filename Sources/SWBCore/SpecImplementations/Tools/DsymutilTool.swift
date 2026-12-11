@@ -22,10 +22,12 @@ public final class DsymutilToolSpec : GenericCommandLineToolSpec, SpecIdentifier
     }
 
     public override func environmentFromSpec(_ cbc: CommandBuildContext, _ delegate: any DiagnosticProducingDelegate, lookup: ((MacroDeclaration) -> MacroExpression?)? = nil) -> [(String, String)] {
-        var env: [(String, String)] = super.environmentFromSpec(cbc, delegate, lookup: lookup)
+        var env = Environment(super.environmentFromSpec(cbc, delegate, lookup: lookup)).addingContents(of: cbc.toolchainHostEnvironment, mergePaths: true)
         // dsymutil may need to lookup lipo, which is not necessarily in the same toolchain.
-        env.append(("PATH", cbc.producer.executableSearchPaths.environmentRepresentation))
-        return env
+        for path in cbc.producer.executableSearchPaths.paths {
+            env.appendPath(key: .path, value: path.str)
+        }
+        return .init(env)
     }
 
     /// Override construction to patch the inputs.
