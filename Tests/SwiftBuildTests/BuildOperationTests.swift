@@ -2203,7 +2203,8 @@ fileprivate struct BuildOperationTests: CoreBasedTests {
                                         "ARCHS": "arm64e",
 
                                         // This file does not exist and should fail the build
-                                        "SWIFT_OBJC_BRIDGING_HEADER": "foo.h"
+                                        "SWIFT_OBJC_BRIDGING_HEADER": "foo.h",
+                                        "SWIFT_BRIDGING_HEADER_IS_INTERNAL": "YES",
                                     ])
                             ],
                             targets: [ testTarget ])
