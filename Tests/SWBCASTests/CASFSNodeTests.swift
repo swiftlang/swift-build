@@ -82,6 +82,32 @@ fileprivate struct CASFSNodeTests {
         }
     }
 
+    @Test func symlinksResolvingOutsideTree() async throws {
+        let casPlugin = try ToolchainCASPlugin(dylib: try await pluginPath())
+
+        try await withTemporaryDirectory { tempDir in
+            let cas = try casPlugin.createCAS(path: tempDir.join("cas"), options: [:])
+            let root = tempDir.join("A")
+            try localFS.createDirectory(root.join("B"), recursive: true)
+            try localFS.createDirectory(root.join("C/D"), recursive: true)
+            try localFS.write(root.join("B/1.txt"), contents: "1")
+            try localFS.write(tempDir.join("outside.txt"), contents: "outside")
+            try localFS.symlink(root.join("Clink"), target: Path("C/D"))
+            try localFS.symlink(root.join("inner"), target: Path("B/1.txt"))
+            try localFS.symlink(root.join("B/sibling"), target: Path("../C"))
+            try localFS.symlink(root.join("throughLink"), target: Path("Clink/../../B/1.txt"))
+            try localFS.symlink(root.join("absolute"), target: root.join("B/1.txt"))
+            try localFS.symlink(root.join("throughLinkEscape"), target: Path("Clink/../../../outside.txt"))
+            try localFS.symlink(root.join("up"), target: Path(".."))
+            try localFS.symlink(root.join("viaParent"), target: Path("../A/B/1.txt"))
+
+            let nodeID = try await CASFSNode.import(path: root, fs: localFS, cas: cas)
+            let escaping = try await CASFSNode.symlinksResolvingOutsideTree(nodeID, cas: cas)
+            #expect(escaping.map(\.path) == [Path("absolute"), Path("throughLinkEscape"), Path("up"), Path("viaParent")])
+            #expect(escaping.first?.destination == root.join("B/1.txt"))
+        }
+    }
+
     @Test func directoryImportIsIndependentOfListingOrder() async throws {
         let casPlugin = try ToolchainCASPlugin(dylib: try await pluginPath())
 
