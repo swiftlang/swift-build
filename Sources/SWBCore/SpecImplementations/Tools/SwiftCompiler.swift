@@ -1804,7 +1804,7 @@ public final class SwiftCompilerSpec : CompilerSpec, SpecIdentifierType, SwiftDi
 
             let usingLegacyDriver = cbc.scope.evaluate(BuiltinMacros.OTHER_SWIFT_FLAGS).contains("-disallow-use-new-driver")
             let abiDescriptorPath: Path? = !usingLegacyDriver &&
-                cbc.producer.isApplePlatform &&
+                cbc.producer.isApplePlatform && cbc.scope.evaluate(BuiltinMacros.PLATFORM_NAME) != "none-macho" &&
                 toolSpecInfo.toolFeatures.has(.emitABIDescriptor) &&
                 compilationMode.canEmitABIDescriptor &&
                 cbc.scope.evaluate(BuiltinMacros.SWIFT_INSTALL_MODULE_ABI_DESCRIPTOR) ?
