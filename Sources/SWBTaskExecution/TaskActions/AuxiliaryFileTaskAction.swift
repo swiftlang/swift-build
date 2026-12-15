@@ -89,8 +89,12 @@ public final class AuxiliaryFileTaskAction: TaskAction {
         if context.input != otherFileAction.context.input {
             let contents = try fs.read(context.input)
             let otherContents = try fs.read(otherFileAction.context.input)
-            let diff = contents.asString.difference(from: otherContents.asString)
-            return ["file contents changed [\(diff.humanReadableDescription)]"]
+            // Compare whitespace-separated words, like command lines, rather than characters. Auxiliary files such as
+            // output file maps can be megabytes large, and a character diff of them can take minutes.
+            let words = contents.asString.split(whereSeparator: \.isWhitespace).map(String.init)
+            let otherWords = otherContents.asString.split(whereSeparator: \.isWhitespace).map(String.init)
+            let diff = words.difference(from: otherWords)
+            return ["file contents changed [\(diff.humanReadableDescription(maximumChangeCount: 10))]"]
         } else {
             return []
         }
