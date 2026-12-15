@@ -438,9 +438,9 @@ fileprivate final class CapturingTaskOutputDelegate: TaskOutputDelegate {
     init(underlyingTaskOutputDelegate: any TaskOutputDelegate) {
         self.underlyingTaskOutputDelegate = underlyingTaskOutputDelegate
         self.capturingDiagnosticsEngine = .init()
-        self.capturingDiagnosticsEngine.addHandler { diagnostic in
-            self.capturedDiagnostics.append(diagnostic)
-            self.underlyingTaskOutputDelegate.diagnosticsEngine.emit(diagnostic)
+        self.capturingDiagnosticsEngine.addHandler { [weak self] diagnostic in
+            self?.capturedDiagnostics.append(diagnostic)
+            self?.underlyingTaskOutputDelegate.diagnosticsEngine.emit(diagnostic)
         }
     }
 
