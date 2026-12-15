@@ -235,6 +235,21 @@ open class MockTestTaskPlanningClientDelegate: TaskPlanningClientDelegate, @unch
     }
 }
 
+/// Client delegate for tests which exercise SARIF diagnostics. When the SARIF linking tool (`ratchet`) is present in the
+/// installed toolchain's specs, task planning queries its version; answer that query so tests don't have to.
+package final class TaskPlanningRatchetDelegate: MockTestTaskPlanningClientDelegate, @unchecked Sendable {
+    package override init(hostOS: OperatingSystem) {
+        super.init(hostOS: hostOS)
+    }
+
+    override package func executeExternalTool(commandLine: [String], workingDirectory: Path?, environment: [String: String]) async throws -> ExternalToolResult {
+        if commandLine.first.map(Path.init)?.basename == "ratchet", Array(commandLine.dropFirst()) == ["version"] {
+            return .deferred
+        }
+        return try await super.executeExternalTool(commandLine: commandLine, workingDirectory: workingDirectory, environment: environment)
+    }
+}
+
 package class TestTaskPlanningDelegate: TaskPlanningDelegate, @unchecked Sendable {
     private let _diagnosticsEngines = SWBMutex<[ConfiguredTarget?: DiagnosticsEngine]>(.init())
 
