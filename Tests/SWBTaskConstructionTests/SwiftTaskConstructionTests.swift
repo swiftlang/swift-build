@@ -6598,7 +6598,7 @@ fileprivate struct SwiftTaskConstructionTests: CoreBasedTests {
         let tester = try TaskConstructionTester(core, testProject)
         let SRCROOT = tester.workspace.projects[0].sourceRoot.str
 
-        await tester.checkBuild(runDestination: .macOS) { results in
+        await tester.checkBuild(runDestination: .macOS, clientDelegate: TaskPlanningRatchetDelegate(hostOS: core.hostOperatingSystem)) { results in
             results.checkTarget("AppTarget") { target in
                 results.checkTask(.matchTarget(target), .matchRuleType("SwiftDriver Compilation")) { task in
                     task.checkCommandLineContains(["-serialize-diagnostics-sarif"])
@@ -6675,7 +6675,7 @@ fileprivate struct SwiftTaskConstructionTests: CoreBasedTests {
         let tester = try TaskConstructionTester(core, testProject)
         let SRCROOT = tester.workspace.projects[0].sourceRoot.str
 
-        await tester.checkBuild(runDestination: .macOS) { results in
+        await tester.checkBuild(runDestination: .macOS, clientDelegate: TaskPlanningRatchetDelegate(hostOS: core.hostOperatingSystem)) { results in
             results.checkTarget("AppTarget") { target in
                 results.checkTask(.matchTarget(target), .matchRuleType("SwiftDriver Compilation")) { task in
                     task.checkCommandLineContains(["-serialize-diagnostics-sarif-path", "/tmp/out/diag.sarif"])

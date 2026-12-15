@@ -10104,7 +10104,7 @@ fileprivate struct TaskConstructionTests: CoreBasedTests {
             let core = try await getCore()
             let tester = try TaskConstructionTester(core, testProject)
 
-            await tester.checkBuild(BuildParameters(configuration: "Debug"), runDestination: .anyMac, fs: fs) { results -> Void in
+            await tester.checkBuild(BuildParameters(configuration: "Debug"), runDestination: .anyMac, fs: fs, clientDelegate: TaskPlanningRatchetDelegate(hostOS: core.hostOperatingSystem)) { results -> Void in
                 results.checkTarget("AppTarget") { target -> Void in
                     let command = "-fdiagnostics-add-output=sarif:file="
                     let buildPath = tmpDir.join("build/aProject.build/Debug/AppTarget.build/Objects-normal/")
