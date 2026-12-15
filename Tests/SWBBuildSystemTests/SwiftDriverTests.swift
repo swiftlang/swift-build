@@ -692,6 +692,7 @@ fileprivate struct SwiftDriverTests: CoreBasedTests {
                                     "BUILD_VARIANTS": "normal",
                                     "ARCHS": "arm64",
                                     "SWIFT_OBJC_BRIDGING_HEADER": "Sources/Bridging-Header.h",
+                                    "SWIFT_BRIDGING_HEADER_IS_INTERNAL": "YES",
                                     "SWIFT_USE_INTEGRATED_DRIVER": "YES",
                                     "SWIFT_ENABLE_EXPLICIT_MODULES": "YES",
                                 ])
@@ -760,7 +761,7 @@ fileprivate struct SwiftDriverTests: CoreBasedTests {
                 }
 
                 results.checkTask(.matchTargetName("TargetA"), .matchRule(["SwiftCompile", "normal", "arm64", "Compiling file1.swift", SRCROOT.join("Sources/file1.swift").str])) { compileFile1Task in
-                    compileFile1Task.checkCommandLineMatches([.suffix("swift-frontend"), .anySequence, "-primary-file", .equal(SRCROOT.join("Sources/file1.swift").str), .anySequence, "-disable-implicit-swift-modules", .anySequence, "-import-objc-header", .regex(#/.*aProject/build/aProject.build/Debug/TargetA.build/Objects-normal/arm64/.*.pch/#), .anySequence, "-o", .suffix("file1.o")])
+                    compileFile1Task.checkCommandLineMatches([.suffix("swift-frontend"), .anySequence, "-primary-file", .equal(SRCROOT.join("Sources/file1.swift").str), .anySequence, "-disable-implicit-swift-modules", .anySequence, "-internal-import-bridging-header", .regex(#/.*aProject/build/aProject.build/Debug/TargetA.build/Objects-normal/arm64/.*.pch/#), .anySequence, "-o", .suffix("file1.o")])
                 }
 
             }
@@ -796,6 +797,7 @@ fileprivate struct SwiftDriverTests: CoreBasedTests {
                                     "BUILD_VARIANTS": "normal",
                                     "ARCHS": "arm64",
                                     "SWIFT_OBJC_BRIDGING_HEADER": "Sources/Bridging-Header.h",
+                                    "SWIFT_BRIDGING_HEADER_IS_INTERNAL": "YES",
                                     "SWIFT_USE_INTEGRATED_DRIVER": "YES",
                                     "SWIFT_ENABLE_EXPLICIT_MODULES": "YES",
                                     "SWIFT_DEPENDENCY_REGISTRATION_MODE": "verify-swift-dependency-scanner",
@@ -2230,6 +2232,7 @@ fileprivate struct SwiftDriverTests: CoreBasedTests {
                                     "BUILD_VARIANTS": "normal",
                                     "ARCHS": "arm64",
                                     "SWIFT_OBJC_BRIDGING_HEADER": "Sources/Bridging-Header.h",
+                                    "SWIFT_BRIDGING_HEADER_IS_INTERNAL": "YES",
                                     "SWIFT_USE_INTEGRATED_DRIVER": "YES",
                                     "SWIFT_ENABLE_EXPLICIT_MODULES": "YES",
                                     "SWIFT_DEPENDENCY_REGISTRATION_MODE": "dependency-scanner",
@@ -2351,6 +2354,7 @@ fileprivate struct SwiftDriverTests: CoreBasedTests {
                         TestStandardTarget("TargetB", type: .framework,
                             buildConfigurations: [TestBuildConfiguration("Debug", buildSettings: [
                                 "SWIFT_OBJC_BRIDGING_HEADER": "Sources/Bridging-Header.h",
+                                "SWIFT_BRIDGING_HEADER_IS_INTERNAL": "YES",
                             ])],
                             buildPhases: [
                                 TestSourcesBuildPhase(["b.swift"]),
@@ -4850,6 +4854,8 @@ fileprivate struct SwiftDriverTests: CoreBasedTests {
                                     "BUILD_VARIANTS": "normal",
                                     "ARCHS": "arm64e",
                                     "SWIFT_OBJC_BRIDGING_HEADER": tmpDirPath.join("Test/aProject/Sources/bridge.h").str,
+                                    // Keep the bridging header public regardless of toolchain blocklists; the error below requires it.
+                                    "BLOCKLISTS_PATH": tmpDirPath.str,
                                     "DEFINES_MODULE": "YES",
                                 ])
                         ],
