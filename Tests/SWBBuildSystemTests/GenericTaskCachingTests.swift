@@ -535,4 +535,112 @@ fileprivate struct GenericTaskCachingTests: CoreBasedTests {
             }
         }
     }
+
+    enum RelocatableTool: String, CaseIterable, CustomTestStringConvertible {
+        case actool
+        case ibtool
+        case realitytool
+
+        var testDescription: String { rawValue }
+
+        var fileName: String {
+            switch self {
+            case .actool: "Assets.xcassets"
+            case .ibtool: "Main.storyboard"
+            case .realitytool: "Reality.rkassets"
+            }
+        }
+
+        var ruleType: String {
+            switch self {
+            case .actool: "CompileAssetCatalogVariant"
+            case .ibtool: "CompileStoryboard"
+            case .realitytool: "RealityAssetsCompile"
+            }
+        }
+
+        var sdkRoot: String {
+            switch self {
+            case .actool, .realitytool: "macosx"
+            case .ibtool: "iphoneos"
+            }
+        }
+
+        func writeInput(at path: Path, fs: any FSProxy) async throws {
+            switch self {
+            case .actool: try await fs.writeAssetCatalog(path)
+            case .ibtool: try await fs.writeStoryboard(path, .iOS)
+            case .realitytool: try fs.createDirectory(path, recursive: true)
+            }
+        }
+    }
+
+    @Test(.requireSDKs(.macOS, .iOS), .requireHostOS(.macOS), arguments: RelocatableTool.allCases)
+    func cacheHitsAreRelocatable(tool: RelocatableTool) async throws {
+        try await withTemporaryDirectory { tmpDir in
+            let cchroot = tmpDir.join("cchroot")
+
+            func makeTester(_ checkoutName: String) async throws -> BuildOperationTester {
+                let checkoutRoot = tmpDir.join(checkoutName)
+                let testProject = TestProject(
+                    "aProject",
+                    sourceRoot: checkoutRoot,
+                    groupTree: TestGroup(
+                        "SomeFiles",
+                        children: [
+                            TestFile(tool.fileName),
+                        ]),
+                    buildConfigurations: [
+                        TestBuildConfiguration(
+                            "Debug",
+                            buildSettings: [
+                                "SDKROOT": tool.sdkRoot,
+                                "CODE_SIGNING_ALLOWED": "NO",
+                                "GENERATE_INFOPLIST_FILE": "YES",
+                                "PRODUCT_NAME": "$(TARGET_NAME)",
+                                "VERSIONING_SYSTEM": "apple-generic",
+                                "DSTROOT": checkoutRoot.join("dstroot").str,
+                                "ENABLE_GENERIC_TASK_CACHING": "YES",
+                                "GENERIC_TASK_CACHE_ENABLE_DIAGNOSTIC_REMARKS": "YES",
+                            ]),
+                    ],
+                    targets: [
+                        TestStandardTarget(
+                            "FrameworkTarget",
+                            type: .framework,
+                            buildPhases: [
+                                TestResourcesBuildPhase([
+                                    TestBuildFile(tool.fileName),
+                                ]),
+                            ]
+                        ),
+                    ])
+                let tester = try await BuildOperationTester(getCore(), testProject, simulated: false)
+                try await tool.writeInput(at: tester.workspace.projects[0].sourceRoot.join(tool.fileName), fs: localFS)
+                return tester
+            }
+
+            let firstTester = try await makeTester("checkout1")
+            try await firstTester.checkBuild(parameters: BuildParameters(configuration: "Debug", overrides: ["CCHROOT": cchroot.str]), runDestination: .macOS) { results in
+                results.checkTaskExists(.matchRuleType(tool.ruleType))
+                results.checkRemark(.prefix("caching result"))
+                results.checkNoErrors()
+            }
+
+            let secondTester = try await makeTester("checkout2")
+            var replayedOutputs: [Path] = []
+            try await secondTester.checkBuild(parameters: BuildParameters(configuration: "Debug", overrides: ["CCHROOT": cchroot.str]), runDestination: .macOS) { results in
+                replayedOutputs = results.getTasks(.matchRuleType(tool.ruleType)).flatMap { $0.outputPaths }
+                results.checkRemark(.prefix("replaying cache hit"))
+                #expect(!results.checkRemark(.prefix("caching result"), failIfNotFound: false))
+                results.checkNoErrors()
+            }
+
+            #expect(!replayedOutputs.isEmpty)
+            for output in replayedOutputs {
+                #expect(tmpDir.join("checkout2").isAncestor(of: output))
+                #expect(localFS.exists(output))
+            }
+        }
+    }
 }
