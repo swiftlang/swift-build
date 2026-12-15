@@ -2139,13 +2139,7 @@ public final class SwiftCompilerSpec : CompilerSpec, SpecIdentifierType, SwiftDi
                                                                                       objectFileDir: objectFileDir, fileExtension: ".sarif"))
                     }
                 }
-                let sarifFileType = cbc.producer.lookupFileType(identifier: "text.json.sarif")
-                for sarifOutputPath in sarifOutputPaths {
-                    extraOutputPaths.append(sarifOutputPath)
-                    if let sarifFileType {
-                        delegate.declareOutput(FileToBuild(absolutePath: sarifOutputPath, fileType: sarifFileType))
-                    }
-                }
+                extraOutputPaths.append(contentsOf: sarifOutputPaths)
             }
 
             // Add additional input paths.
