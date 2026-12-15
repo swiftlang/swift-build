@@ -621,8 +621,6 @@ extension XCFramework.Library: Hashable {
 
 extension XCFramework {
     public init(path: Path, fs: any FSProxy) throws {
-        let decoder = PropertyListDecoder()
-
         guard fs.exists(path) else {
             throw XCFrameworkValidationError.missingXCFramework(path: path)
         }
@@ -632,10 +630,15 @@ extension XCFramework {
             throw XCFrameworkValidationError.missingInfoPlist(path: plistPath)
         }
 
-        let data = Data(try fs.read(plistPath).bytes)
+        try self.init(path: path, infoPlistContents: fs.read(plistPath))
+    }
+
+    /// Parses the xcframework at `path`, given the contents of its `Info.plist`.
+    init(path: Path, infoPlistContents: ByteString) throws {
+        let plistPath = path.join("Info.plist")
         let xcframeworkv1: XCFrameworkInfoPlist_V1
         do {
-            xcframeworkv1 = try decoder.decode(XCFrameworkInfoPlist_V1.self, from: data)
+            xcframeworkv1 = try PropertyListDecoder().decode(XCFrameworkInfoPlist_V1.self, from: Data(infoPlistContents.bytes))
         } catch {
             throw StubError.error("Failed to decode XCFramework Info.plist at '\(plistPath.str)': \(error.localizedDescription)")
         }
@@ -672,6 +675,28 @@ extension XCFramework {
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .xml
         return try encoder.encode(xcframeworkV1)
+    }
+}
+
+struct XCFrameworkRequest: EvaluatorRequest {
+    let path: Path
+
+    static var cachePolicy: RequestCachePolicy {
+        RequestCachePolicy(evictsUnderMemoryPressure: true)
+    }
+
+    func evaluate(_ context: RequestEvaluationContext) async throws -> XCFramework {
+        guard try await context.request(FileExistsInput(path: path)) else {
+            throw XCFrameworkValidationError.missingXCFramework(path: path)
+        }
+
+        let plistPath = path.join("Info.plist")
+        guard try await context.request(FileExistsInput(path: plistPath)) else {
+            throw XCFrameworkValidationError.missingInfoPlist(path: plistPath)
+        }
+        let contents = try await context.request(FileContentsInput(path: plistPath))
+
+        return try XCFramework(path: path, infoPlistContents: contents)
     }
 }
 

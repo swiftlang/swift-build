@@ -308,8 +308,7 @@ public final class WorkspaceContext: Sendable {
 
     let machOInfoCache: FileSystemSignatureBasedCache<MachOInfo>
 
-    /// The cache of the xcframeworks used throughout the task planning process.
-    let xcframeworkCache: FileSystemSignatureBasedCache<XCFramework>
+    let requestEvaluator: RequestEvaluator
 
     public let discoveredCommandLineToolSpecInfoCache: DiscoveredCommandLineToolSpecInfoCache
 
@@ -327,7 +326,9 @@ public final class WorkspaceContext: Sendable {
         self.workspace = workspace
         self.fs = fs
         self.machOInfoCache = FileSystemSignatureBasedCache(fs: fs)
-        self.xcframeworkCache = FileSystemSignatureBasedCache(fs: fs)
+        self.requestEvaluator = RequestEvaluator(fs: fs, requestTypes: [
+            XCFrameworkRequest.self,
+        ])
         self.macroConfigFileLoader = MacroConfigFileLoader(core: core, fs: fs)
         self.discoveredCommandLineToolSpecInfoCache = DiscoveredCommandLineToolSpecInfoCache(processExecutionCache: processExecutionCache)
         self._userInfo = .init(nil)
@@ -459,5 +460,3 @@ extension MachOInfo: FileSystemInitializable {
         }
     }
 }
-
-extension XCFramework: FileSystemInitializable { }

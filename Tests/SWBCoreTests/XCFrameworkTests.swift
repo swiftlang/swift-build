@@ -295,6 +295,54 @@ import SWBMacro
     }
 }
 
+@Suite fileprivate struct XCFrameworkCachingTests: CoreBasedTests {
+    @Test
+    func parsedXCFrameworksAreCachedPerBuildRequestUntilInfoPlistChanges() async throws {
+        let core = try await getCore()
+        let fs = PseudoFS()
+        let workspace = try TestWorkspace("Workspace", projects: [
+            TestProject("aProject",
+                groupTree: TestGroup("SomeFiles"),
+                buildConfigurations: [TestBuildConfiguration("Debug")],
+                targets: [
+                    TestStandardTarget("MyTarget", type: .commandLineTool,
+                        buildConfigurations: [TestBuildConfiguration("Debug")],
+                        buildPhases: [TestSourcesBuildPhase([])])
+                ])
+        ]).load(core)
+        let workspaceContext = WorkspaceContext(core: core, workspace: workspace, fs: fs, processExecutionCache: .sharedForTesting)
+        let path = Path.root.join("tmp/foo.xcframework")
+
+        func writeInfoPlist(architecture: String) throws {
+            let library = XCFramework.Library(libraryIdentifier: "macos-\(architecture)", supportedPlatform: "macos", supportedArchitectures: [architecture], platformVariant: nil, libraryPath: Path("libfoo.a"), binaryPath: Path("libfoo.a"), headersPath: nil)
+            try fs.createDirectory(path, recursive: true)
+            try fs.write(path.join("Info.plist"), contents: ByteString(XCFramework(version: Version(1, 0), libraries: [library]).serialize()))
+        }
+
+        func libraryIdentifiers(_ context: BuildRequestContext) async throws -> [String] {
+            try await context.getCachedXCFramework(at: path).libraries.map(\.libraryIdentifier)
+        }
+
+        // A missing xcframework is an error, which is not cached beyond the build request.
+        let first = BuildRequestContext(workspaceContext: workspaceContext)
+        await #expect(throws: XCFrameworkValidationError.missingXCFramework(path: path)) {
+            try await first.getCachedXCFramework(at: path)
+        }
+
+        try writeInfoPlist(architecture: "arm64")
+        let second = BuildRequestContext(workspaceContext: workspaceContext)
+        #expect(try await libraryIdentifiers(second) == ["macos-arm64"])
+
+        // Within a build request, the xcframework is parsed from a consistent snapshot of the filesystem.
+        try writeInfoPlist(architecture: "x86_64")
+        #expect(try await libraryIdentifiers(second) == ["macos-arm64"])
+
+        // A later build request sees the change.
+        let third = BuildRequestContext(workspaceContext: workspaceContext)
+        #expect(try await libraryIdentifiers(third) == ["macos-x86_64"])
+    }
+}
+
 @Suite fileprivate struct XCFrameworkInfoPlistv1ParsingTests {
 
     func assertParsingError(plist: PropertyListItem, message expected: String, sourceLocation: SourceLocation = #_sourceLocation) {
