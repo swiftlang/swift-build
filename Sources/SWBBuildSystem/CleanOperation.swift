@@ -11,7 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 package import SWBCore
-import SWBTaskExecution
+package import SWBTaskExecution
 package import SWBProtocol
 package import SWBUtil
 
@@ -23,6 +23,7 @@ package import class Foundation.NSError
 package import struct Foundation.URL
 package import struct Foundation.UUID
 import SWBMacro
+import Synchronization
 
 package final class CleanOperation: BuildSystemOperation, TargetDiagnosticProducingDelegate {
     package struct Content: OptionSet {
@@ -62,6 +63,7 @@ package final class CleanOperation: BuildSystemOperation, TargetDiagnosticProduc
     private let ignoreCreatedByBuildSystemAttribute: Bool
 
     private var wasCancellationRequested = false
+    private let targetSettingsInfoPerTarget = SWBMutex<[ConfiguredTarget: BuildDescription.TargetSettingsInfo]>([:])
     package let uuid: UUID
 
     package init(buildRequest: BuildRequest, buildRequestContext: BuildRequestContext, workspaceContext: WorkspaceContext, style: BuildLocationStyle, contentToClean: Content = .buildFolders, delegate: any BuildOperationDelegate, cachedBuildSystems: any BuildSystemCache, diagnosticsDelegate: (any TargetDiagnosticProducingDelegate)? = nil) {
@@ -79,6 +81,10 @@ package final class CleanOperation: BuildSystemOperation, TargetDiagnosticProduc
 
     package func buildDataDirectory() throws -> Path {
         return try buildRequestContext.cacheDirectory(for: buildRequest).join("XCBuildData")
+    }
+
+    package func targetSettingsInfo(for configuredTarget: ConfiguredTarget) -> BuildDescription.TargetSettingsInfo? {
+        return targetSettingsInfoPerTarget.withLock { $0[configuredTarget] }
     }
 
     package func build() async -> BuildOperationEnded.Status {
@@ -246,6 +252,7 @@ package final class CleanOperation: BuildSystemOperation, TargetDiagnosticProduc
         }
 
         delegate.targetPreparationStarted(self, configuredTarget: configuredTarget)
+        targetSettingsInfoPerTarget.withLock { $0[configuredTarget] = BuildDescription.TargetSettingsInfo(settings: settings) }
         delegate.targetStarted(self, configuredTarget: configuredTarget)
 
         let (executable, arguments, workingDirectory, environment) = constructCommandLine(for: configuredTarget.target as! SWBCore.ExternalTarget, action: "clean", settings: settings, workspaceContext: workspaceContext, scope: settings.globalScope, allDeploymentTargetMacroNames: [])

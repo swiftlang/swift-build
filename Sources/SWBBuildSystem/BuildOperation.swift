@@ -145,6 +145,8 @@ package protocol BuildSystemOperation: AnyObject, Sendable {
     var subtaskProgressReporter: (any SubtaskProgressReporter)? { get }
     var uuid: UUID { get }
 
+    func targetSettingsInfo(for configuredTarget: ConfiguredTarget) -> BuildDescription.TargetSettingsInfo?
+
     @discardableResult func build() async -> BuildOperationEnded.Status
     func cancel()
     func abort()
@@ -976,17 +978,23 @@ package final class BuildOperation: BuildSystemOperation {
         delegate.targetIndexOptionsChanged(self, configuredTarget: target)
     }
 
+    package func targetSettingsInfo(for configuredTarget: ConfiguredTarget) -> BuildDescription.TargetSettingsInfo? {
+        return buildDescription.targetSettingsInfoPerTarget[configuredTarget]
+    }
+
     package func taskDiscoveredRequiredTargetDependency(target: ConfiguredTarget, antecedent: ConfiguredTarget, reason: RequiredTargetDependencyReason, warningLevel: BooleanWarningLevel) {
         if !transitiveDependencyExists(target: target, antecedent: antecedent) {
 
-            // Ensure we only diagnose missing dependencies when platform and SDK variant match. We perform this check as late as possible since computing settings can be expensive.
-            let targetSettings = requestContext.getCachedSettings(target.parameters, target: target.target)
-            let antecedentSettings = requestContext.getCachedSettings(antecedent.parameters, target: antecedent.target)
-            guard targetSettings.platform?.name == antecedentSettings.platform?.name && targetSettings.sdkVariant?.name == antecedentSettings.sdkVariant?.name else {
+            // Ensure we only diagnose missing dependencies when platform and SDK variant match.
+            guard let targetInfo = buildDescription.targetSettingsInfoPerTarget[target],
+                  let antecedentInfo = buildDescription.targetSettingsInfoPerTarget[antecedent] else {
+                return
+            }
+            guard targetInfo.platformName == antecedentInfo.platformName && targetInfo.sdkVariantName == antecedentInfo.sdkVariantName else {
                 return
             }
             // Implicit dependency domains allow projects to build multiple copies of a module in a workspace with implicit dependencies enabled, so never diagnose a cross-domain dependency.
-            guard targetSettings.globalScope.evaluate(BuiltinMacros.IMPLICIT_DEPENDENCY_DOMAIN) == antecedentSettings.globalScope.evaluate(BuiltinMacros.IMPLICIT_DEPENDENCY_DOMAIN) else {
+            guard targetInfo.implicitDependencyDomain == antecedentInfo.implicitDependencyDomain else {
                 return
             }
 
@@ -1517,42 +1525,19 @@ internal final class OperationSystemAdaptor: SWBLLBuild.BuildSystemDelegate, Act
         var indexModulesPruneSchedules = Set<[Int]>()
         var libclangPath: Path?
 
-        init(operation: BuildOperation, core: Core) {
-            for target in operation.buildDescription.targetTaskCounts.keys {
-                let targetSettings = operation.requestContext.getCachedSettings(target.parameters, target: target.target)
-                let scope = targetSettings.globalScope
+        init(operation: BuildOperation) {
+            let info = operation.buildDescription.postBuildSettingsInfo.moduleCachePruning
+            explicitModulesDirectories = info.explicitModulesDirectories
+            explicitModulesPruneAfter = info.explicitModulesPruneAfter
+            explicitModulesPruneInterval = info.explicitModulesPruneInterval
+            libclangPath = info.libclangPath
 
-                explicitModulesDirectories.insert(scope.evaluate(BuiltinMacros.CLANG_EXPLICIT_MODULES_OUTPUT_PATH))
-                explicitModulesDirectories.insert(scope.evaluate(BuiltinMacros.SWIFT_EXPLICIT_MODULES_OUTPUT_PATH))
-                explicitModulesDirectories.insert(scope.evaluate(BuiltinMacros.SDK_EXPLICIT_MODULES_OUTPUT_PATH))
-                if let value = TimeInterval(scope.evaluate(BuiltinMacros.CLANG_MODULES_PRUNE_AFTER)) {
-                    explicitModulesPruneAfter = value
-                }
-                if let value = TimeInterval(scope.evaluate(BuiltinMacros.CLANG_MODULES_PRUNE_INTERVAL)) {
-                    explicitModulesPruneInterval = value
-                }
-
-                // Use the longest index module cache pruning schedule any target sets, independent of target order.
-                if operation.request.enableIndexBuildArena,
-                   scope.swiftBuildPrunesIndexModuleCache,
-                   let targetInterval = Int(scope.evaluate(BuiltinMacros.INDEX_MODULES_PRUNE_INTERVAL)),
-                   let targetExpiration = Int(scope.evaluate(BuiltinMacros.INDEX_MODULES_PRUNE_AFTER)) {
-                    indexModuleCachePaths.insert(scope.evaluate(BuiltinMacros.INDEX_MODULE_CACHE_DIR))
-                    indexModulesPruneInterval = max(indexModulesPruneInterval, targetInterval)
-                    indexModulesPruneAfter = max(indexModulesPruneAfter, targetExpiration)
-                    indexModulesPruneSchedules.insert([targetInterval, targetExpiration])
-                }
-
-                let configuredLibclangPath = scope.evaluate(BuiltinMacros.CLANG_EXPLICIT_MODULES_LIBCLANG_PATH)
-                if !configuredLibclangPath.isEmpty {
-                    libclangPath = Path(configuredLibclangPath)
-                } else if libclangPath == nil {
-                    for toolchain in targetSettings.toolchains {
-                        if let path = toolchain.librarySearchPaths.findLibrary(operatingSystem: core.hostOperatingSystem, basename: "clang") {
-                            libclangPath = path
-                            break
-                        }
-                    }
+            if operation.request.enableIndexBuildArena {
+                for schedule in info.indexModuleSchedules {
+                    indexModuleCachePaths.insert(schedule.path)
+                    indexModulesPruneInterval = max(indexModulesPruneInterval, schedule.interval)
+                    indexModulesPruneAfter = max(indexModulesPruneAfter, schedule.expiration)
+                    indexModulesPruneSchedules.insert([schedule.interval, schedule.expiration])
                 }
             }
         }
@@ -1578,7 +1563,7 @@ internal final class OperationSystemAdaptor: SWBLLBuild.BuildSystemDelegate, Act
         self.core = core
         self.dynamicOperationContext = DynamicTaskOperationContext(core: core, buildCommand: operation.request.buildCommand, definingTargetsByModuleName: operation.buildDescription.definingTargetsByModuleName)
         self.queue = SWBQueue(label: "SWBBuildSystem.OperationSystemAdaptor.queue", qos: operation.request.qos, autoreleaseFrequency: .workItem)
-        self.moduleCachePruningInputs = ModuleCachePruningInputs(operation: operation, core: core)
+        self.moduleCachePruningInputs = ModuleCachePruningInputs(operation: operation)
     }
 
     /// Reset the operation for a new build.
@@ -1586,7 +1571,7 @@ internal final class OperationSystemAdaptor: SWBLLBuild.BuildSystemDelegate, Act
         self.operation = operation
         self.buildOutputDelegate = buildOutputDelegate
         self.priorBuildDescription = priorBuildDescription
-        self.moduleCachePruningInputs = ModuleCachePruningInputs(operation: operation, core: core)
+        self.moduleCachePruningInputs = ModuleCachePruningInputs(operation: operation)
 
         assert(commandOutputDelegates.isEmpty)
         commandOutputDelegates.removeAll()
@@ -1688,8 +1673,7 @@ internal final class OperationSystemAdaptor: SWBLLBuild.BuildSystemDelegate, Act
     }
 
     func diagnoseInvalidNegativeStatCacheEntries(buildSucceeded: Bool) {
-        let settings = operation.requestContext.getCachedSettings(operation.request.parameters)
-        guard settings.globalScope.evaluate(BuiltinMacros.VERIFY_CLANG_SCANNER_NEGATIVE_STAT_CACHE) || !buildSucceeded else {
+        guard operation.buildDescription.postBuildSettingsInfo.verifyClangScannerNegativeStatCache || !buildSucceeded else {
             return
         }
         for entry in dynamicOperationContext.clangModuleDependencyGraph.diagnoseInvalidNegativeStatCacheEntries() {
@@ -1714,12 +1698,12 @@ internal final class OperationSystemAdaptor: SWBLLBuild.BuildSystemDelegate, Act
 
     /// Cleanup the compilation cache to reduce resource usage in environments not configured to preserve it.
     func cleanupCompilationCache() {
-        let settings = operation.requestContext.getCachedSettings(operation.request.parameters)
-        if settings.globalScope.evaluate(BuiltinMacros.COMPILATION_CACHE_KEEP_CAS_DIRECTORY) {
+        let info = operation.buildDescription.postBuildSettingsInfo
+        if info.compilationCacheKeepCASDirectory {
             return // Keep the cache directory.
         }
 
-        let cachePath = settings.globalScope.evaluate(BuiltinMacros.COMPILATION_CACHE_CAS_PATH)
+        let cachePath = info.compilationCacheCASPath
         guard !cachePath.isEmpty, operation.fs.exists(cachePath) else {
             return
         }
@@ -1741,12 +1725,12 @@ internal final class OperationSystemAdaptor: SWBLLBuild.BuildSystemDelegate, Act
     }
 
     func cleanupGlobalModuleCache() {
-        let settings = operation.requestContext.getCachedSettings(operation.request.parameters)
-        if settings.globalScope.evaluate(BuiltinMacros.KEEP_GLOBAL_MODULE_CACHE_DIRECTORY) {
+        let info = operation.buildDescription.postBuildSettingsInfo
+        if info.keepGlobalModuleCacheDirectory {
             return // Keep the cache directory.
         }
 
-        let cachePath = settings.globalScope.evaluate(BuiltinMacros.MODULE_CACHE_DIR)
+        let cachePath = info.moduleCacheDir
         guard !cachePath.isEmpty, operation.fs.exists(cachePath) else {
             return
         }

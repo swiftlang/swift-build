@@ -161,6 +161,86 @@ package final class BuildDescription: Serializable, Sendable, Encodable, Cacheab
     /// The list of all CAS directories for validation.
     package let casValidationInfos: [CASValidationInfo]
 
+    package struct PostBuildSettingsInfo: Sendable {
+        package struct ModuleCachePruningInfo: Sendable {
+            package struct IndexModuleSchedule: Sendable, Hashable, Comparable {
+                package var path: Path
+                package var interval: Int
+                package var expiration: Int
+
+                package init(path: Path, interval: Int, expiration: Int) {
+                    self.path = path
+                    self.interval = interval
+                    self.expiration = expiration
+                }
+
+                package static func < (lhs: Self, rhs: Self) -> Bool {
+                    (lhs.path, lhs.interval, lhs.expiration) < (rhs.path, rhs.interval, rhs.expiration)
+                }
+            }
+
+            package var explicitModulesDirectories: Set<Path>
+            package var explicitModulesPruneAfter: Double
+            package var explicitModulesPruneInterval: Double
+            package var indexModuleSchedules: Set<IndexModuleSchedule>
+            package var libclangPath: Path?
+
+            package init(explicitModulesDirectories: Set<Path> = [], explicitModulesPruneAfter: Double = 604800 /* 7 days */, explicitModulesPruneInterval: Double = 86400 /* 1 day */, indexModuleSchedules: Set<IndexModuleSchedule> = [], libclangPath: Path? = nil) {
+                self.explicitModulesDirectories = explicitModulesDirectories
+                self.explicitModulesPruneAfter = explicitModulesPruneAfter
+                self.explicitModulesPruneInterval = explicitModulesPruneInterval
+                self.indexModuleSchedules = indexModuleSchedules
+                self.libclangPath = libclangPath
+            }
+        }
+
+        package var verifyClangScannerNegativeStatCache: Bool
+        package var compilationCacheKeepCASDirectory: Bool
+        package var compilationCacheCASPath: Path
+        package var keepGlobalModuleCacheDirectory: Bool
+        package var moduleCacheDir: Path
+        package var moduleCachePruning: ModuleCachePruningInfo
+
+        package init(verifyClangScannerNegativeStatCache: Bool = false, compilationCacheKeepCASDirectory: Bool = false, compilationCacheCASPath: Path = Path(""), keepGlobalModuleCacheDirectory: Bool = false, moduleCacheDir: Path = Path(""), moduleCachePruning: ModuleCachePruningInfo = .init()) {
+            self.verifyClangScannerNegativeStatCache = verifyClangScannerNegativeStatCache
+            self.compilationCacheKeepCASDirectory = compilationCacheKeepCASDirectory
+            self.compilationCacheCASPath = compilationCacheCASPath
+            self.keepGlobalModuleCacheDirectory = keepGlobalModuleCacheDirectory
+            self.moduleCacheDir = moduleCacheDir
+            self.moduleCachePruning = moduleCachePruning
+        }
+    }
+
+    /// Settings values needed for post-build tasks.
+    package let postBuildSettingsInfo: PostBuildSettingsInfo
+
+    package struct TargetSettingsInfo: Sendable {
+        package var configurationName: String
+        package var sdkCanonicalName: String?
+        package var platformName: String?
+        package var sdkVariantName: String?
+        package var implicitDependencyDomain: String
+
+        package init(configurationName: String = "", sdkCanonicalName: String? = nil, platformName: String? = nil, sdkVariantName: String? = nil, implicitDependencyDomain: String = "") {
+            self.configurationName = configurationName
+            self.sdkCanonicalName = sdkCanonicalName
+            self.platformName = platformName
+            self.sdkVariantName = sdkVariantName
+            self.implicitDependencyDomain = implicitDependencyDomain
+        }
+
+        package init(settings: Settings) {
+            self.init(
+                configurationName: settings.targetConfiguration?.name ?? "",
+                sdkCanonicalName: settings.sdk?.canonicalName,
+                platformName: settings.platform?.name,
+                sdkVariantName: settings.sdkVariant?.name,
+                implicitDependencyDomain: settings.globalScope.evaluate(BuiltinMacros.IMPLICIT_DEPENDENCY_DOMAIN)
+            )
+        }
+    }
+    package let targetSettingsInfoPerTarget: [ConfiguredTarget: TargetSettingsInfo]
+
     private let dependencyValidationPerTarget: [ConfiguredTarget: BooleanWarningLevel]
 
     /// The map of used in-process classes.
@@ -222,6 +302,8 @@ package final class BuildDescription: Serializable, Sendable, Encodable, Cacheab
         moduleCachePathsPerTarget: [ConfiguredTarget: [Path]],
         artifactInfoPerTarget: [ConfiguredTarget: ArtifactInfo],
         casValidationInfos: [CASValidationInfo],
+        postBuildSettingsInfo: PostBuildSettingsInfo,
+        targetSettingsInfoPerTarget: [ConfiguredTarget: TargetSettingsInfo],
         settingsPerTarget: [ConfiguredTarget: Settings],
         enableStaleFileRemoval: Bool = true,
         taskActionMap: [String: TaskAction.Type],
@@ -247,6 +329,8 @@ package final class BuildDescription: Serializable, Sendable, Encodable, Cacheab
         self.moduleCachePathsPerTarget = moduleCachePathsPerTarget
         self.artifactInfoPerTarget = artifactInfoPerTarget
         self.casValidationInfos = casValidationInfos
+        self.postBuildSettingsInfo = postBuildSettingsInfo
+        self.targetSettingsInfoPerTarget = targetSettingsInfoPerTarget
         self.dependencyValidationPerTarget = settingsPerTarget.mapValues { $0.globalScope.evaluate(BuiltinMacros.VALIDATE_DEPENDENCIES) }
         self.taskActionMap = taskActionMap
         self.targetTaskCounts = targetTaskCounts
@@ -422,7 +506,7 @@ package final class BuildDescription: Serializable, Sendable, Encodable, Cacheab
     package func serialize<T: Serializer>(to serializer: T) {
         guard serializer.delegate is BuildDescriptionSerializerDelegate else { fatalError("delegate must be a BuildDescriptionSerializerDelegate") }
 
-        serializer.beginAggregate(22)
+        serializer.beginAggregate(24)
         serializer.serialize(dir)
         serializer.serialize(signature)
         // Serialize the tasks first so we can index into this array during deserialization.
@@ -457,6 +541,8 @@ package final class BuildDescription: Serializable, Sendable, Encodable, Cacheab
         serializer.serialize(targetsBuildInParallel)
         serializer.serialize(emitFrontendCommandLines)
         serializer.serialize(casValidationInfos)
+        serializer.serialize(postBuildSettingsInfo)
+        serializer.serialize(targetSettingsInfoPerTarget)
         serializer.endAggregate()
     }
 
@@ -464,7 +550,7 @@ package final class BuildDescription: Serializable, Sendable, Encodable, Cacheab
         // Check that we have the appropriate delegate.
         guard let delegate = deserializer.delegate as? BuildDescriptionDeserializerDelegate else { throw DeserializerError.invalidDelegate("delegate must be a BuildDescriptionDeserializerDelegate") }
 
-        try deserializer.beginAggregate(22)
+        try deserializer.beginAggregate(24)
         self.dir = try deserializer.deserialize()
         self.signature = try deserializer.deserialize()
         self.allOutputPaths = try deserializer.deserialize()
@@ -502,6 +588,8 @@ package final class BuildDescription: Serializable, Sendable, Encodable, Cacheab
         }
         self.taskStore = taskStore
         self.casValidationInfos = try deserializer.deserialize()
+        self.postBuildSettingsInfo = try deserializer.deserialize()
+        self.targetSettingsInfoPerTarget = try deserializer.deserialize()
     }
 
     package var cost: Int {
@@ -647,6 +735,10 @@ package final class BuildDescriptionBuilder {
     /// The set of all CAS directories and their corresponding CASOptions.
     private let casValidationInfos: [BuildDescription.CASValidationInfo]
 
+    private let postBuildSettingsInfo: BuildDescription.PostBuildSettingsInfo
+
+    private let targetSettingsInfoPerTarget: [ConfiguredTarget: BuildDescription.TargetSettingsInfo]
+
     // The map of stale file removal identifier per configured target.
     private let staleFileRemovalIdentifierPerTarget: [ConfiguredTarget?: String]
 
@@ -684,6 +776,8 @@ package final class BuildDescriptionBuilder {
         moduleCachePathsPerTarget: [ConfiguredTarget: [Path]],
         artifactInfoPerTarget: [ConfiguredTarget: ArtifactInfo],
         casValidationInfos: [BuildDescription.CASValidationInfo],
+        postBuildSettingsInfo: BuildDescription.PostBuildSettingsInfo,
+        targetSettingsInfoPerTarget: [ConfiguredTarget: BuildDescription.TargetSettingsInfo],
         staleFileRemovalIdentifierPerTarget: [ConfiguredTarget?: String],
         settingsPerTarget: [ConfiguredTarget: Settings],
         targetDependencies: [TargetDependencyRelationship],
@@ -710,6 +804,8 @@ package final class BuildDescriptionBuilder {
         self.moduleCachePathsPerTarget = moduleCachePathsPerTarget
         self.artifactInfoPerTarget = artifactInfoPerTarget
         self.casValidationInfos = casValidationInfos
+        self.postBuildSettingsInfo = postBuildSettingsInfo
+        self.targetSettingsInfoPerTarget = targetSettingsInfoPerTarget
         self.staleFileRemovalIdentifierPerTarget = staleFileRemovalIdentifierPerTarget
         self.settingsPerTarget = settingsPerTarget
         self.targetDependencies = targetDependencies
@@ -845,6 +941,8 @@ package final class BuildDescriptionBuilder {
                 moduleCachePathsPerTarget: moduleCachePathsPerTarget,
                 artifactInfoPerTarget: artifactInfoPerTarget,
                 casValidationInfos: casValidationInfos,
+                postBuildSettingsInfo: postBuildSettingsInfo,
+                targetSettingsInfoPerTarget: targetSettingsInfoPerTarget,
                 settingsPerTarget: settingsPerTarget,
                 taskActionMap: taskActionMap,
                 targetTaskCounts: targetTaskCounts,
@@ -1216,6 +1314,8 @@ extension BuildDescription {
         moduleCachePathsPerTarget: [ConfiguredTarget: [Path]] = [:],
         artifactInfoPerTarget: [ConfiguredTarget: ArtifactInfo] = [:],
         casValidationInfos: [BuildDescription.CASValidationInfo] = [],
+        postBuildSettingsInfo: BuildDescription.PostBuildSettingsInfo = .init(),
+        targetSettingsInfoPerTarget: [ConfiguredTarget: BuildDescription.TargetSettingsInfo] = [:],
         staleFileRemovalIdentifierPerTarget: [ConfiguredTarget?: String] = [:],
         settingsPerTarget: [ConfiguredTarget: Settings] = [:],
         delegate: any BuildDescriptionConstructionDelegate,
@@ -1520,6 +1620,8 @@ extension BuildDescription {
             moduleCachePathsPerTarget: moduleCachePathsPerTarget,
             artifactInfoPerTarget: artifactInfoPerTarget,
             casValidationInfos: casValidationInfos,
+            postBuildSettingsInfo: postBuildSettingsInfo,
+            targetSettingsInfoPerTarget: targetSettingsInfoPerTarget,
             staleFileRemovalIdentifierPerTarget: staleFileRemovalIdentifierPerTarget,
             settingsPerTarget: settingsPerTarget,
             targetDependencies: targetDependencies,
@@ -1754,5 +1856,87 @@ extension BuildDescription.CASValidationInfo: Serializable {
         self.options = try deserializer.deserialize()
         self.llvmCasExec = try deserializer.deserialize()
         self.validatePostBuild = try deserializer.deserialize()
+    }
+}
+
+extension BuildDescription.PostBuildSettingsInfo: Serializable {
+    package func serialize<T>(to serializer: T) where T : Serializer {
+        serializer.serializeAggregate(6) {
+            serializer.serialize(verifyClangScannerNegativeStatCache)
+            serializer.serialize(compilationCacheKeepCASDirectory)
+            serializer.serialize(compilationCacheCASPath)
+            serializer.serialize(keepGlobalModuleCacheDirectory)
+            serializer.serialize(moduleCacheDir)
+            serializer.serialize(moduleCachePruning)
+        }
+    }
+
+    package init(from deserializer: any Deserializer) throws {
+        try deserializer.beginAggregate(6)
+        self.verifyClangScannerNegativeStatCache = try deserializer.deserialize()
+        self.compilationCacheKeepCASDirectory = try deserializer.deserialize()
+        self.compilationCacheCASPath = try deserializer.deserialize()
+        self.keepGlobalModuleCacheDirectory = try deserializer.deserialize()
+        self.moduleCacheDir = try deserializer.deserialize()
+        self.moduleCachePruning = try deserializer.deserialize()
+    }
+}
+
+extension BuildDescription.PostBuildSettingsInfo.ModuleCachePruningInfo.IndexModuleSchedule: Serializable {
+    package func serialize<T>(to serializer: T) where T : Serializer {
+        serializer.serializeAggregate(3) {
+            serializer.serialize(path)
+            serializer.serialize(interval)
+            serializer.serialize(expiration)
+        }
+    }
+
+    package init(from deserializer: any Deserializer) throws {
+        try deserializer.beginAggregate(3)
+        self.path = try deserializer.deserialize()
+        self.interval = try deserializer.deserialize()
+        self.expiration = try deserializer.deserialize()
+    }
+}
+
+extension BuildDescription.PostBuildSettingsInfo.ModuleCachePruningInfo: Serializable {
+    package func serialize<T>(to serializer: T) where T : Serializer {
+        serializer.serializeAggregate(5) {
+            serializer.serialize(explicitModulesDirectories)
+            serializer.serialize(explicitModulesPruneAfter)
+            serializer.serialize(explicitModulesPruneInterval)
+            serializer.serialize(indexModuleSchedules)
+            serializer.serialize(libclangPath)
+        }
+    }
+
+    package init(from deserializer: any Deserializer) throws {
+        try deserializer.beginAggregate(5)
+        self.explicitModulesDirectories = try deserializer.deserialize()
+        self.explicitModulesPruneAfter = try deserializer.deserialize()
+        self.explicitModulesPruneInterval = try deserializer.deserialize()
+        self.indexModuleSchedules = try deserializer.deserialize()
+        self.libclangPath = try deserializer.deserialize()
+    }
+}
+
+extension BuildDescription.TargetSettingsInfo: Serializable {
+    package func serialize<T>(to serializer: T) where T : Serializer {
+        serializer.serializeAggregate(5) {
+            serializer.serialize(configurationName)
+            serializer.serialize(sdkCanonicalName)
+            serializer.serialize(platformName)
+            serializer.serialize(sdkVariantName)
+            serializer.serialize(implicitDependencyDomain)
+        }
+    }
+
+    package init(from deserializer: any Deserializer) throws {
+        try deserializer.beginAggregate(5)
+        self.configurationName = try deserializer.deserialize()
+        self.sdkCanonicalName = try deserializer.deserialize()
+        self.platformName = try deserializer.deserialize()
+        self.sdkVariantName = try deserializer.deserialize()
+        self.implicitDependencyDomain = try deserializer.deserialize()
     }
 }

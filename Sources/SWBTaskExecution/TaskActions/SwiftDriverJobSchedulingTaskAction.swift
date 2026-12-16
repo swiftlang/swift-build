@@ -383,6 +383,7 @@ open class SwiftDriverJobSchedulingTaskAction: TaskAction {
 
     private func reportSkippedJobs(_ task: any ExecutableTask, outputDelegate: any TaskOutputDelegate, driverPayload: SwiftDriverPayload, plannedBuild: LibSwiftDriver.PlannedBuild, dynamicExecutionDelegate: any DynamicTaskExecutionDelegate) throws {
         let spec = SwiftDriverJobDynamicTaskSpec()
+        let diagnosticAttachmentInfo = (task.payload as? SwiftTaskPayload)?.diagnosticAttachmentInfo
         try plannedBuild.reportSkippedJobs { skippedJob in
             switch skippedJob {
             case .compile(let displayInputs):
@@ -393,7 +394,7 @@ open class SwiftDriverJobSchedulingTaskAction: TaskAction {
                 outputDelegate.previouslyBatchedSubtaskUpToDate(signature: SwiftCompilerSpec.computeRuleInfoAndSignatureForPerFileVirtualBatchSubtask(variant: driverPayload.variant, slice: driverPayload.slice, path: singleInput).1, target: target)
             case .other(let job):
                 // Other jobs are reported as skipped/up-to-date in the usual way.
-                let taskKey = SwiftDriverJobTaskKey(identifier: driverPayload.uniqueID, variant: driverPayload.variant, slice: driverPayload.slice, driverJobKey: job.key, driverJobSignature: job.signature, isUsingWholeModuleOptimization: driverPayload.isUsingWholeModuleOptimization, compilerLocation: driverPayload.compilerLocation, casOptions: driverPayload.casOptions, diagnosticAttachmentInfo: driverPayload.diagnosticAttachmentInfo)
+                let taskKey = SwiftDriverJobTaskKey(identifier: driverPayload.uniqueID, variant: driverPayload.variant, slice: driverPayload.slice, driverJobKey: job.key, driverJobSignature: job.signature, isUsingWholeModuleOptimization: driverPayload.isUsingWholeModuleOptimization, compilerLocation: driverPayload.compilerLocation, casOptions: driverPayload.casOptions, diagnosticAttachmentInfo: diagnosticAttachmentInfo)
                 let dynamicTask = DynamicTask(toolIdentifier: SwiftDriverJobTaskAction.toolIdentifier, taskKey: .swiftDriverJob(taskKey), workingDirectory: task.workingDirectory, environment: task.environment, target: task.forTarget, showEnvironment: task.showEnvironment)
                 let subtask = try spec.buildExecutableTask(dynamicTask: dynamicTask, context: dynamicExecutionDelegate.operationContext)
                 outputDelegate.subtaskUpToDate(subtask)
@@ -402,6 +403,7 @@ open class SwiftDriverJobSchedulingTaskAction: TaskAction {
     }
 
     internal func constructDriverJobTaskKey(driverPayload: SwiftDriverPayload,
+                                            diagnosticAttachmentInfo: LibclangDiagnosticAttachmentInfo?,
                                             plannedJob: LibSwiftDriver.PlannedBuild.PlannedSwiftDriverJob) -> DynamicTaskKey {
         let key: DynamicTaskKey
         if plannedJob.driverJob.categorizer.isExplicitDependencyBuild {
@@ -421,12 +423,13 @@ open class SwiftDriverJobSchedulingTaskAction: TaskAction {
                 isUsingWholeModuleOptimization: driverPayload.isUsingWholeModuleOptimization,
                 compilerLocation: driverPayload.compilerLocation,
                 casOptions: driverPayload.casOptions,
-                diagnosticAttachmentInfo: driverPayload.diagnosticAttachmentInfo))
+                diagnosticAttachmentInfo: diagnosticAttachmentInfo))
         }
         return key
     }
 
     private func scheduleJobs<S: Collection>(_ dynamicExecutionDelegate: any DynamicTaskExecutionDelegate, _ task: any ExecutableTask, driverPayload: SwiftDriverPayload, plannedBuild: LibSwiftDriver.PlannedBuild, _ jobs: S, cacheTaskID: ((UInt) -> Void)? = nil, jobTaskIDBase: UInt) where S.Element == LibSwiftDriver.PlannedBuild.PlannedSwiftDriverJob {
+        let diagnosticAttachmentInfo = (task.payload as? SwiftTaskPayload)?.diagnosticAttachmentInfo
         for plannedJob in jobs {
             let isExplicitDependencyBuildJob = plannedJob.driverJob.categorizer.isExplicitDependencyBuild
             let taskID: UInt
@@ -437,7 +440,7 @@ open class SwiftDriverJobSchedulingTaskAction: TaskAction {
                     taskID = UInt(index) + jobTaskIDBase + UInt(plannedBuild.targetBuildJobCount)
             }
             cacheTaskID?(taskID)
-            let taskKey = constructDriverJobTaskKey(driverPayload: driverPayload, plannedJob: plannedJob)
+            let taskKey = constructDriverJobTaskKey(driverPayload: driverPayload, diagnosticAttachmentInfo: diagnosticAttachmentInfo, plannedJob: plannedJob)
             dynamicExecutionDelegate.requestDynamicTask(
                 toolIdentifier: SwiftDriverJobTaskAction.toolIdentifier,
                 taskKey: taskKey,

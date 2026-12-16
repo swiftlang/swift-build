@@ -1178,11 +1178,9 @@ final class OperationDelegate: BuildOperationDelegate {
             case .standard: return .standard
             }
         }()
-        // FIXME: It is unfortunate we have to query this again here; we should be able to get it from the operation.
-        let settings = operation.requestContext.getCachedSettings(configuredTarget.parameters, target: target)
-        let project = settings.project!
-        let sdkCanonicalName = settings.sdk?.canonicalName
-        let info = BuildOperationTargetInfo(name: target.name, type: targetType, projectInfo: BuildOperationProjectInfo(name: project.name, path: project.xcodeprojPath.str, isPackage: project.isPackage, isNameUniqueInWorkspace: workspaceContext.workspace.projects(named: project.name).count <= 1), configurationName: settings.targetConfiguration?.name ?? "", configurationIsDefault: false, sdkCanonicalName: sdkCanonicalName)
+        let settingsInfo = operation.targetSettingsInfo(for: configuredTarget)
+        let project = workspaceContext.workspace.project(for: target)
+        let info = BuildOperationTargetInfo(name: target.name, type: targetType, projectInfo: BuildOperationProjectInfo(name: project.name, path: project.xcodeprojPath.str, isPackage: project.isPackage, isNameUniqueInWorkspace: workspaceContext.workspace.projects(named: project.name).count <= 1), configurationName: settingsInfo?.configurationName ?? "", configurationIsDefault: false, sdkCanonicalName: settingsInfo?.sdkCanonicalName ?? "")
         request.send(BuildOperationTargetStarted(id: targetID, guid: configuredTarget.target.guid, info: info))
 
         // Mark the target as started, if necessary.

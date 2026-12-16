@@ -140,7 +140,7 @@ final public class SwiftDriverTaskAction: TaskAction, BuildValueValidatingTaskAc
                     at: scannerDiagnosticsPath,
                     workingDirectory: task.workingDirectory,
                     appendToOutputStream: true,
-                    attachmentInfo: driverPayload.diagnosticAttachmentInfo,
+                    attachmentInfo: payload.diagnosticAttachmentInfo,
                     fs: executionDelegate.fs
                 )
             } else {
