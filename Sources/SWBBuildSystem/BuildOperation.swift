@@ -145,6 +145,8 @@ package protocol BuildSystemOperation: AnyObject, Sendable {
     var subtaskProgressReporter: (any SubtaskProgressReporter)? { get }
     var uuid: UUID { get }
 
+    func targetSettingsInfo(for configuredTarget: ConfiguredTarget) -> BuildDescription.TargetSettingsInfo?
+
     @discardableResult func build() async -> BuildOperationEnded.Status
     func cancel()
     func abort()
@@ -976,12 +978,16 @@ package final class BuildOperation: BuildSystemOperation {
         delegate.targetIndexOptionsChanged(self, configuredTarget: target)
     }
 
+    package func targetSettingsInfo(for configuredTarget: ConfiguredTarget) -> BuildDescription.TargetSettingsInfo? {
+        return buildDescription.targetSettingsInfoPerTarget[configuredTarget]
+    }
+
     package func taskDiscoveredRequiredTargetDependency(target: ConfiguredTarget, antecedent: ConfiguredTarget, reason: RequiredTargetDependencyReason, warningLevel: BooleanWarningLevel) {
         if !transitiveDependencyExists(target: target, antecedent: antecedent) {
 
             // Ensure we only diagnose missing dependencies when platform and SDK variant match.
-            guard let targetInfo = buildDescription.dependencyDiagnosticInfoPerTarget[target],
-                  let antecedentInfo = buildDescription.dependencyDiagnosticInfoPerTarget[antecedent] else {
+            guard let targetInfo = buildDescription.targetSettingsInfoPerTarget[target],
+                  let antecedentInfo = buildDescription.targetSettingsInfoPerTarget[antecedent] else {
                 return
             }
             guard targetInfo.platformName == antecedentInfo.platformName && targetInfo.sdkVariantName == antecedentInfo.sdkVariantName else {

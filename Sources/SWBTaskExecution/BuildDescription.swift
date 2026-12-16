@@ -214,18 +214,32 @@ package final class BuildDescription: Serializable, Sendable, Encodable, Cacheab
     /// Settings values needed for post-build tasks.
     package let postBuildSettingsInfo: PostBuildSettingsInfo
 
-    package struct DependencyDiagnosticInfo: Sendable {
+    package struct TargetSettingsInfo: Sendable {
+        package var configurationName: String
+        package var sdkCanonicalName: String?
         package var platformName: String?
         package var sdkVariantName: String?
         package var implicitDependencyDomain: String
 
-        package init(platformName: String?, sdkVariantName: String?, implicitDependencyDomain: String) {
+        package init(configurationName: String = "", sdkCanonicalName: String? = nil, platformName: String? = nil, sdkVariantName: String? = nil, implicitDependencyDomain: String = "") {
+            self.configurationName = configurationName
+            self.sdkCanonicalName = sdkCanonicalName
             self.platformName = platformName
             self.sdkVariantName = sdkVariantName
             self.implicitDependencyDomain = implicitDependencyDomain
         }
+
+        package init(settings: Settings) {
+            self.init(
+                configurationName: settings.targetConfiguration?.name ?? "",
+                sdkCanonicalName: settings.sdk?.canonicalName,
+                platformName: settings.platform?.name,
+                sdkVariantName: settings.sdkVariant?.name,
+                implicitDependencyDomain: settings.globalScope.evaluate(BuiltinMacros.IMPLICIT_DEPENDENCY_DOMAIN)
+            )
+        }
     }
-    package let dependencyDiagnosticInfoPerTarget: [ConfiguredTarget: DependencyDiagnosticInfo]
+    package let targetSettingsInfoPerTarget: [ConfiguredTarget: TargetSettingsInfo]
 
     private let dependencyValidationPerTarget: [ConfiguredTarget: BooleanWarningLevel]
 
@@ -289,7 +303,7 @@ package final class BuildDescription: Serializable, Sendable, Encodable, Cacheab
         artifactInfoPerTarget: [ConfiguredTarget: ArtifactInfo],
         casValidationInfos: [CASValidationInfo],
         postBuildSettingsInfo: PostBuildSettingsInfo,
-        dependencyDiagnosticInfoPerTarget: [ConfiguredTarget: DependencyDiagnosticInfo],
+        targetSettingsInfoPerTarget: [ConfiguredTarget: TargetSettingsInfo],
         settingsPerTarget: [ConfiguredTarget: Settings],
         enableStaleFileRemoval: Bool = true,
         taskActionMap: [String: TaskAction.Type],
@@ -316,7 +330,7 @@ package final class BuildDescription: Serializable, Sendable, Encodable, Cacheab
         self.artifactInfoPerTarget = artifactInfoPerTarget
         self.casValidationInfos = casValidationInfos
         self.postBuildSettingsInfo = postBuildSettingsInfo
-        self.dependencyDiagnosticInfoPerTarget = dependencyDiagnosticInfoPerTarget
+        self.targetSettingsInfoPerTarget = targetSettingsInfoPerTarget
         self.dependencyValidationPerTarget = settingsPerTarget.mapValues { $0.globalScope.evaluate(BuiltinMacros.VALIDATE_DEPENDENCIES) }
         self.taskActionMap = taskActionMap
         self.targetTaskCounts = targetTaskCounts
@@ -528,7 +542,7 @@ package final class BuildDescription: Serializable, Sendable, Encodable, Cacheab
         serializer.serialize(emitFrontendCommandLines)
         serializer.serialize(casValidationInfos)
         serializer.serialize(postBuildSettingsInfo)
-        serializer.serialize(dependencyDiagnosticInfoPerTarget)
+        serializer.serialize(targetSettingsInfoPerTarget)
         serializer.endAggregate()
     }
 
@@ -575,7 +589,7 @@ package final class BuildDescription: Serializable, Sendable, Encodable, Cacheab
         self.taskStore = taskStore
         self.casValidationInfos = try deserializer.deserialize()
         self.postBuildSettingsInfo = try deserializer.deserialize()
-        self.dependencyDiagnosticInfoPerTarget = try deserializer.deserialize()
+        self.targetSettingsInfoPerTarget = try deserializer.deserialize()
     }
 
     package var cost: Int {
@@ -723,7 +737,7 @@ package final class BuildDescriptionBuilder {
 
     private let postBuildSettingsInfo: BuildDescription.PostBuildSettingsInfo
 
-    private let dependencyDiagnosticInfoPerTarget: [ConfiguredTarget: BuildDescription.DependencyDiagnosticInfo]
+    private let targetSettingsInfoPerTarget: [ConfiguredTarget: BuildDescription.TargetSettingsInfo]
 
     // The map of stale file removal identifier per configured target.
     private let staleFileRemovalIdentifierPerTarget: [ConfiguredTarget?: String]
@@ -763,7 +777,7 @@ package final class BuildDescriptionBuilder {
         artifactInfoPerTarget: [ConfiguredTarget: ArtifactInfo],
         casValidationInfos: [BuildDescription.CASValidationInfo],
         postBuildSettingsInfo: BuildDescription.PostBuildSettingsInfo,
-        dependencyDiagnosticInfoPerTarget: [ConfiguredTarget: BuildDescription.DependencyDiagnosticInfo],
+        targetSettingsInfoPerTarget: [ConfiguredTarget: BuildDescription.TargetSettingsInfo],
         staleFileRemovalIdentifierPerTarget: [ConfiguredTarget?: String],
         settingsPerTarget: [ConfiguredTarget: Settings],
         targetDependencies: [TargetDependencyRelationship],
@@ -791,7 +805,7 @@ package final class BuildDescriptionBuilder {
         self.artifactInfoPerTarget = artifactInfoPerTarget
         self.casValidationInfos = casValidationInfos
         self.postBuildSettingsInfo = postBuildSettingsInfo
-        self.dependencyDiagnosticInfoPerTarget = dependencyDiagnosticInfoPerTarget
+        self.targetSettingsInfoPerTarget = targetSettingsInfoPerTarget
         self.staleFileRemovalIdentifierPerTarget = staleFileRemovalIdentifierPerTarget
         self.settingsPerTarget = settingsPerTarget
         self.targetDependencies = targetDependencies
@@ -928,7 +942,7 @@ package final class BuildDescriptionBuilder {
                 artifactInfoPerTarget: artifactInfoPerTarget,
                 casValidationInfos: casValidationInfos,
                 postBuildSettingsInfo: postBuildSettingsInfo,
-                dependencyDiagnosticInfoPerTarget: dependencyDiagnosticInfoPerTarget,
+                targetSettingsInfoPerTarget: targetSettingsInfoPerTarget,
                 settingsPerTarget: settingsPerTarget,
                 taskActionMap: taskActionMap,
                 targetTaskCounts: targetTaskCounts,
@@ -1301,7 +1315,7 @@ extension BuildDescription {
         artifactInfoPerTarget: [ConfiguredTarget: ArtifactInfo] = [:],
         casValidationInfos: [BuildDescription.CASValidationInfo] = [],
         postBuildSettingsInfo: BuildDescription.PostBuildSettingsInfo = .init(),
-        dependencyDiagnosticInfoPerTarget: [ConfiguredTarget: BuildDescription.DependencyDiagnosticInfo] = [:],
+        targetSettingsInfoPerTarget: [ConfiguredTarget: BuildDescription.TargetSettingsInfo] = [:],
         staleFileRemovalIdentifierPerTarget: [ConfiguredTarget?: String] = [:],
         settingsPerTarget: [ConfiguredTarget: Settings] = [:],
         delegate: any BuildDescriptionConstructionDelegate,
@@ -1607,7 +1621,7 @@ extension BuildDescription {
             artifactInfoPerTarget: artifactInfoPerTarget,
             casValidationInfos: casValidationInfos,
             postBuildSettingsInfo: postBuildSettingsInfo,
-            dependencyDiagnosticInfoPerTarget: dependencyDiagnosticInfoPerTarget,
+            targetSettingsInfoPerTarget: targetSettingsInfoPerTarget,
             staleFileRemovalIdentifierPerTarget: staleFileRemovalIdentifierPerTarget,
             settingsPerTarget: settingsPerTarget,
             targetDependencies: targetDependencies,
@@ -1906,9 +1920,11 @@ extension BuildDescription.PostBuildSettingsInfo.ModuleCachePruningInfo: Seriali
     }
 }
 
-extension BuildDescription.DependencyDiagnosticInfo: Serializable {
+extension BuildDescription.TargetSettingsInfo: Serializable {
     package func serialize<T>(to serializer: T) where T : Serializer {
-        serializer.serializeAggregate(3) {
+        serializer.serializeAggregate(5) {
+            serializer.serialize(configurationName)
+            serializer.serialize(sdkCanonicalName)
             serializer.serialize(platformName)
             serializer.serialize(sdkVariantName)
             serializer.serialize(implicitDependencyDomain)
@@ -1916,7 +1932,9 @@ extension BuildDescription.DependencyDiagnosticInfo: Serializable {
     }
 
     package init(from deserializer: any Deserializer) throws {
-        try deserializer.beginAggregate(3)
+        try deserializer.beginAggregate(5)
+        self.configurationName = try deserializer.deserialize()
+        self.sdkCanonicalName = try deserializer.deserialize()
         self.platformName = try deserializer.deserialize()
         self.sdkVariantName = try deserializer.deserialize()
         self.implicitDependencyDomain = try deserializer.deserialize()
