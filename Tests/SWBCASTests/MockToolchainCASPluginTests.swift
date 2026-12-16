@@ -168,4 +168,53 @@ fileprivate struct MockToolchainCASPluginTests {
             #expect(entries.contains { $0.function == "llcas_actioncache_get_for_digest" && $0.outcome == "success" && $0.source == "remote" })
         }
     }
+
+    /// The build system tests rely on the call log to catch blocking remote lookups made from the
+    /// Swift concurrency pool, so check that it reliably tells these apart from other calls.
+    @Test func callLogRecordsBlockingRemoteLookupsOnSwiftConcurrencyThreads() async throws {
+        try await withTemporaryDirectory { tmpDir in
+            let casPath = tmpDir.join("local")
+            let casPlugin = try ToolchainCASPlugin(dylib: try pluginPath())
+            let cas = try casPlugin.createCAS(path: casPath, options: ["remote-service-path": tmpDir.join("remote").str])
+            let keyID = try await cas.store(object: ToolchainCASObject(data: [10, 9, 8, 7], refs: []))
+
+            func newEntries(_ body: () async throws -> Void) async throws -> [MockCASCallLogEntry] {
+                let previousCount = try readCallLog(at: casPath).count
+                try await body()
+                return Array(try readCallLog(at: casPath).dropFirst(previousCount))
+            }
+
+            // Synchronous global lookup from a Swift concurrency thread.
+            let syncOnTask = try await newEntries {
+                _ = try cas.lookupCachedObject(for: keyID, globally: true)
+            }
+            #expect(syncOnTask.map(\.function) == ["llcas_actioncache_get_for_digest"])
+            #expect(syncOnTask.map(\.isOnSwiftConcurrencyThread) == [true])
+            #expect(syncOnTask.map(\.isBlockingRemoteLookupOnSwiftConcurrencyThread) == [true])
+
+            // Synchronous local lookup from a Swift concurrency thread.
+            let localOnTask = try await newEntries {
+                _ = try cas.lookupCachedObject(for: keyID, globally: false)
+            }
+            #expect(localOnTask.map(\.isOnSwiftConcurrencyThread) == [true])
+            #expect(localOnTask.map(\.isBlockingRemoteLookupOnSwiftConcurrencyThread) == [false])
+
+            // Asynchronous global lookup from a Swift concurrency thread.
+            let asyncOnTask = try await newEntries {
+                _ = try await cas.lookupCachedObjectGlobally(for: keyID)
+            }
+            #expect(asyncOnTask.map(\.function) == ["llcas_actioncache_get_for_digest_async"])
+            #expect(asyncOnTask.map(\.isBlockingRemoteLookupOnSwiftConcurrencyThread) == [false])
+
+            // Synchronous global lookup from a thread outside of Swift concurrency.
+            let syncOffTask = try await newEntries {
+                _ = try await _Concurrency.Task.detachNewThread {
+                    Result { try cas.lookupCachedObject(for: keyID, globally: true) }
+                }.get()
+            }
+            #expect(syncOffTask.map(\.function) == ["llcas_actioncache_get_for_digest"])
+            #expect(syncOffTask.map(\.isOnSwiftConcurrencyThread) == [false])
+            #expect(syncOffTask.map(\.isBlockingRemoteLookupOnSwiftConcurrencyThread) == [false])
+        }
+    }
 }

@@ -265,7 +265,12 @@ final class MockCAS {
     }
 
     /// Appends an entry to the call log, under the local file lock.
+    ///
+    /// Must be called on the thread that called into the plugin, so that the entry records whether
+    /// that thread was running a Swift concurrency task.
     func appendCallLog(_ entry: MockCASCallLogEntry) {
+        var entry = entry
+        entry.isOnSwiftConcurrencyThread = withUnsafeCurrentTask { $0 != nil }
         do {
             try localLock.withLock {
                 try fs.createDirectory(casPath, recursive: true)

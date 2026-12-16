@@ -37,7 +37,11 @@ public struct MockCASCallLogEntry: Codable, Sendable, Equatable {
     /// A human readable error message, if `outcome == "error"`.
     public var errorMessage: String?
 
-    public init(function: String, globally: Bool? = nil, keyDigest: String? = nil, valueDigest: String? = nil, objectDigest: String? = nil, outcome: String, source: String? = nil, errorMessage: String? = nil) {
+    /// Whether the call was made from a thread that was running a Swift concurrency task (e.g. a
+    /// thread of the cooperative pool), as opposed to a thread outside of Swift concurrency.
+    public var isOnSwiftConcurrencyThread: Bool?
+
+    public init(function: String, globally: Bool? = nil, keyDigest: String? = nil, valueDigest: String? = nil, objectDigest: String? = nil, outcome: String, source: String? = nil, errorMessage: String? = nil, isOnSwiftConcurrencyThread: Bool? = nil) {
         self.function = function
         self.globally = globally
         self.keyDigest = keyDigest
@@ -46,6 +50,18 @@ public struct MockCASCallLogEntry: Codable, Sendable, Equatable {
         self.outcome = outcome
         self.source = source
         self.errorMessage = errorMessage
+        self.isOnSwiftConcurrencyThread = isOnSwiftConcurrencyThread
+    }
+
+    /// Whether this is a synchronous action cache lookup that may wait on the remote service, made
+    /// from a thread running a Swift concurrency task.
+    ///
+    /// A remote-capable plugin blocks the calling thread until such a lookup completes. Doing that on
+    /// the Swift concurrency pool holds a pool thread per lookup, and deadlocks once every pool
+    /// thread is blocked if the plugin completes its requests on the same pool, so these lookups
+    /// must go through `llcas_actioncache_get_for_digest_async` instead.
+    public var isBlockingRemoteLookupOnSwiftConcurrencyThread: Bool {
+        function == "llcas_actioncache_get_for_digest" && globally == true && isOnSwiftConcurrencyThread == true
     }
 }
 
