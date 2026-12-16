@@ -124,15 +124,9 @@ public final class LegacySwiftCommandOutputParser: TaskOutputParser {
         // Extract the variant and slice from the task.
         precondition(task.ruleInfo.count >= 3, "unexpected rule info: \(task.ruleInfo)")
 
-        // Get a Settings object, and compute state which we know will be needed multiple times when processing output from this task.
-        // Due to rdar://53726633, the actual target instance needs to be re-fetched instead of used directly, when retrieving the settings.
-        var attachmentInfo: LibclangDiagnosticAttachmentInfo? = nil
-        var usingSwiftIntegratedDriver = false
-        if let configuredTarget = task.forTarget, let target = workspaceContext.workspace.target(for: configuredTarget.target.guid) {
-            let settings = buildRequestContext.getCachedSettings(configuredTarget.parameters, target: target)
-            attachmentInfo = LibclangDiagnosticAttachmentInfo.attachmentInfo(scope: settings.globalScope)
-            usingSwiftIntegratedDriver = settings.globalScope.evaluate(BuiltinMacros.SWIFT_USE_INTEGRATED_DRIVER)
-        }
+        let payload = task.payload as? SwiftTaskPayload
+        let attachmentInfo = payload?.diagnosticAttachmentInfo
+        let usingSwiftIntegratedDriver = payload?.driverPayload != nil
 
         self.init(targetName: task.forTarget?.target.name, workingDirectory: task.workingDirectory, variant: task.ruleInfo[1], slice: task.ruleInfo[2], workspaceContext: workspaceContext, buildRequestContext: buildRequestContext, delegate: delegate, progressReporter: progressReporter, attachmentInfo: attachmentInfo, usingSwiftIntegratedDriver: usingSwiftIntegratedDriver)
         self.task = task
