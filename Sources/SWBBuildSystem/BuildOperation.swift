@@ -1688,8 +1688,7 @@ internal final class OperationSystemAdaptor: SWBLLBuild.BuildSystemDelegate, Act
     }
 
     func diagnoseInvalidNegativeStatCacheEntries(buildSucceeded: Bool) {
-        let settings = operation.requestContext.getCachedSettings(operation.request.parameters)
-        guard settings.globalScope.evaluate(BuiltinMacros.VERIFY_CLANG_SCANNER_NEGATIVE_STAT_CACHE) || !buildSucceeded else {
+        guard operation.buildDescription.postBuildSettingsInfo.verifyClangScannerNegativeStatCache || !buildSucceeded else {
             return
         }
         for entry in dynamicOperationContext.clangModuleDependencyGraph.diagnoseInvalidNegativeStatCacheEntries() {
@@ -1714,12 +1713,12 @@ internal final class OperationSystemAdaptor: SWBLLBuild.BuildSystemDelegate, Act
 
     /// Cleanup the compilation cache to reduce resource usage in environments not configured to preserve it.
     func cleanupCompilationCache() {
-        let settings = operation.requestContext.getCachedSettings(operation.request.parameters)
-        if settings.globalScope.evaluate(BuiltinMacros.COMPILATION_CACHE_KEEP_CAS_DIRECTORY) {
+        let info = operation.buildDescription.postBuildSettingsInfo
+        if info.compilationCacheKeepCASDirectory {
             return // Keep the cache directory.
         }
 
-        let cachePath = settings.globalScope.evaluate(BuiltinMacros.COMPILATION_CACHE_CAS_PATH)
+        let cachePath = info.compilationCacheCASPath
         guard !cachePath.isEmpty, operation.fs.exists(cachePath) else {
             return
         }
@@ -1741,12 +1740,12 @@ internal final class OperationSystemAdaptor: SWBLLBuild.BuildSystemDelegate, Act
     }
 
     func cleanupGlobalModuleCache() {
-        let settings = operation.requestContext.getCachedSettings(operation.request.parameters)
-        if settings.globalScope.evaluate(BuiltinMacros.KEEP_GLOBAL_MODULE_CACHE_DIRECTORY) {
+        let info = operation.buildDescription.postBuildSettingsInfo
+        if info.keepGlobalModuleCacheDirectory {
             return // Keep the cache directory.
         }
 
-        let cachePath = settings.globalScope.evaluate(BuiltinMacros.MODULE_CACHE_DIR)
+        let cachePath = info.moduleCacheDir
         guard !cachePath.isEmpty, operation.fs.exists(cachePath) else {
             return
         }
