@@ -214,6 +214,19 @@ package final class BuildDescription: Serializable, Sendable, Encodable, Cacheab
     /// Settings values needed for post-build tasks.
     package let postBuildSettingsInfo: PostBuildSettingsInfo
 
+    package struct DependencyDiagnosticInfo: Sendable {
+        package var platformName: String?
+        package var sdkVariantName: String?
+        package var implicitDependencyDomain: String
+
+        package init(platformName: String?, sdkVariantName: String?, implicitDependencyDomain: String) {
+            self.platformName = platformName
+            self.sdkVariantName = sdkVariantName
+            self.implicitDependencyDomain = implicitDependencyDomain
+        }
+    }
+    package let dependencyDiagnosticInfoPerTarget: [ConfiguredTarget: DependencyDiagnosticInfo]
+
     private let dependencyValidationPerTarget: [ConfiguredTarget: BooleanWarningLevel]
 
     /// The map of used in-process classes.
@@ -276,6 +289,7 @@ package final class BuildDescription: Serializable, Sendable, Encodable, Cacheab
         artifactInfoPerTarget: [ConfiguredTarget: ArtifactInfo],
         casValidationInfos: [CASValidationInfo],
         postBuildSettingsInfo: PostBuildSettingsInfo,
+        dependencyDiagnosticInfoPerTarget: [ConfiguredTarget: DependencyDiagnosticInfo],
         settingsPerTarget: [ConfiguredTarget: Settings],
         enableStaleFileRemoval: Bool = true,
         taskActionMap: [String: TaskAction.Type],
@@ -302,6 +316,7 @@ package final class BuildDescription: Serializable, Sendable, Encodable, Cacheab
         self.artifactInfoPerTarget = artifactInfoPerTarget
         self.casValidationInfos = casValidationInfos
         self.postBuildSettingsInfo = postBuildSettingsInfo
+        self.dependencyDiagnosticInfoPerTarget = dependencyDiagnosticInfoPerTarget
         self.dependencyValidationPerTarget = settingsPerTarget.mapValues { $0.globalScope.evaluate(BuiltinMacros.VALIDATE_DEPENDENCIES) }
         self.taskActionMap = taskActionMap
         self.targetTaskCounts = targetTaskCounts
@@ -477,7 +492,7 @@ package final class BuildDescription: Serializable, Sendable, Encodable, Cacheab
     package func serialize<T: Serializer>(to serializer: T) {
         guard serializer.delegate is BuildDescriptionSerializerDelegate else { fatalError("delegate must be a BuildDescriptionSerializerDelegate") }
 
-        serializer.beginAggregate(23)
+        serializer.beginAggregate(24)
         serializer.serialize(dir)
         serializer.serialize(signature)
         // Serialize the tasks first so we can index into this array during deserialization.
@@ -513,6 +528,7 @@ package final class BuildDescription: Serializable, Sendable, Encodable, Cacheab
         serializer.serialize(emitFrontendCommandLines)
         serializer.serialize(casValidationInfos)
         serializer.serialize(postBuildSettingsInfo)
+        serializer.serialize(dependencyDiagnosticInfoPerTarget)
         serializer.endAggregate()
     }
 
@@ -520,7 +536,7 @@ package final class BuildDescription: Serializable, Sendable, Encodable, Cacheab
         // Check that we have the appropriate delegate.
         guard let delegate = deserializer.delegate as? BuildDescriptionDeserializerDelegate else { throw DeserializerError.invalidDelegate("delegate must be a BuildDescriptionDeserializerDelegate") }
 
-        try deserializer.beginAggregate(23)
+        try deserializer.beginAggregate(24)
         self.dir = try deserializer.deserialize()
         self.signature = try deserializer.deserialize()
         self.allOutputPaths = try deserializer.deserialize()
@@ -559,6 +575,7 @@ package final class BuildDescription: Serializable, Sendable, Encodable, Cacheab
         self.taskStore = taskStore
         self.casValidationInfos = try deserializer.deserialize()
         self.postBuildSettingsInfo = try deserializer.deserialize()
+        self.dependencyDiagnosticInfoPerTarget = try deserializer.deserialize()
     }
 
     package var cost: Int {
@@ -706,6 +723,8 @@ package final class BuildDescriptionBuilder {
 
     private let postBuildSettingsInfo: BuildDescription.PostBuildSettingsInfo
 
+    private let dependencyDiagnosticInfoPerTarget: [ConfiguredTarget: BuildDescription.DependencyDiagnosticInfo]
+
     // The map of stale file removal identifier per configured target.
     private let staleFileRemovalIdentifierPerTarget: [ConfiguredTarget?: String]
 
@@ -744,6 +763,7 @@ package final class BuildDescriptionBuilder {
         artifactInfoPerTarget: [ConfiguredTarget: ArtifactInfo],
         casValidationInfos: [BuildDescription.CASValidationInfo],
         postBuildSettingsInfo: BuildDescription.PostBuildSettingsInfo,
+        dependencyDiagnosticInfoPerTarget: [ConfiguredTarget: BuildDescription.DependencyDiagnosticInfo],
         staleFileRemovalIdentifierPerTarget: [ConfiguredTarget?: String],
         settingsPerTarget: [ConfiguredTarget: Settings],
         targetDependencies: [TargetDependencyRelationship],
@@ -771,6 +791,7 @@ package final class BuildDescriptionBuilder {
         self.artifactInfoPerTarget = artifactInfoPerTarget
         self.casValidationInfos = casValidationInfos
         self.postBuildSettingsInfo = postBuildSettingsInfo
+        self.dependencyDiagnosticInfoPerTarget = dependencyDiagnosticInfoPerTarget
         self.staleFileRemovalIdentifierPerTarget = staleFileRemovalIdentifierPerTarget
         self.settingsPerTarget = settingsPerTarget
         self.targetDependencies = targetDependencies
@@ -907,6 +928,7 @@ package final class BuildDescriptionBuilder {
                 artifactInfoPerTarget: artifactInfoPerTarget,
                 casValidationInfos: casValidationInfos,
                 postBuildSettingsInfo: postBuildSettingsInfo,
+                dependencyDiagnosticInfoPerTarget: dependencyDiagnosticInfoPerTarget,
                 settingsPerTarget: settingsPerTarget,
                 taskActionMap: taskActionMap,
                 targetTaskCounts: targetTaskCounts,
@@ -1279,6 +1301,7 @@ extension BuildDescription {
         artifactInfoPerTarget: [ConfiguredTarget: ArtifactInfo] = [:],
         casValidationInfos: [BuildDescription.CASValidationInfo] = [],
         postBuildSettingsInfo: BuildDescription.PostBuildSettingsInfo = .init(),
+        dependencyDiagnosticInfoPerTarget: [ConfiguredTarget: BuildDescription.DependencyDiagnosticInfo] = [:],
         staleFileRemovalIdentifierPerTarget: [ConfiguredTarget?: String] = [:],
         settingsPerTarget: [ConfiguredTarget: Settings] = [:],
         delegate: any BuildDescriptionConstructionDelegate,
@@ -1584,6 +1607,7 @@ extension BuildDescription {
             artifactInfoPerTarget: artifactInfoPerTarget,
             casValidationInfos: casValidationInfos,
             postBuildSettingsInfo: postBuildSettingsInfo,
+            dependencyDiagnosticInfoPerTarget: dependencyDiagnosticInfoPerTarget,
             staleFileRemovalIdentifierPerTarget: staleFileRemovalIdentifierPerTarget,
             settingsPerTarget: settingsPerTarget,
             targetDependencies: targetDependencies,
@@ -1879,5 +1903,22 @@ extension BuildDescription.PostBuildSettingsInfo.ModuleCachePruningInfo: Seriali
         self.explicitModulesPruneInterval = try deserializer.deserialize()
         self.indexModuleSchedules = try deserializer.deserialize()
         self.libclangPath = try deserializer.deserialize()
+    }
+}
+
+extension BuildDescription.DependencyDiagnosticInfo: Serializable {
+    package func serialize<T>(to serializer: T) where T : Serializer {
+        serializer.serializeAggregate(3) {
+            serializer.serialize(platformName)
+            serializer.serialize(sdkVariantName)
+            serializer.serialize(implicitDependencyDomain)
+        }
+    }
+
+    package init(from deserializer: any Deserializer) throws {
+        try deserializer.beginAggregate(3)
+        self.platformName = try deserializer.deserialize()
+        self.sdkVariantName = try deserializer.deserialize()
+        self.implicitDependencyDomain = try deserializer.deserialize()
     }
 }

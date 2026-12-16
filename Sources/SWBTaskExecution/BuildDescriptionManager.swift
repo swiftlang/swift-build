@@ -196,6 +196,7 @@ package final class BuildDescriptionManager: Sendable {
         }
         var casValidationInfos: OrderedDictionary<CASValidationInfoKey, BuildDescription.CASValidationInfo> = [:]
         var moduleCachePruningInfo = BuildDescription.PostBuildSettingsInfo.ModuleCachePruningInfo()
+        var dependencyDiagnosticInfoPerTarget: [ConfiguredTarget: BuildDescription.DependencyDiagnosticInfo] = [:]
         let hostOperatingSystem = planRequest.workspaceContext.core.hostOperatingSystem
 
         let buildGraph = planRequest.buildGraph
@@ -276,6 +277,11 @@ package final class BuildDescriptionManager: Sendable {
                 }
             }
 
+            dependencyDiagnosticInfoPerTarget[target] = BuildDescription.DependencyDiagnosticInfo(
+                platformName: settings.platform?.name,
+                sdkVariantName: settings.sdkVariant?.name,
+                implicitDependencyDomain: settings.globalScope.evaluate(BuiltinMacros.IMPLICIT_DEPENDENCY_DOMAIN)
+            )
             staleFileRemovalIdentifierPerTarget[target] = plan.staleFileRemovalTaskIdentifier(for: target)
             settingsPerTarget[target] = settings
         }
@@ -334,6 +340,7 @@ package final class BuildDescriptionManager: Sendable {
             artifactInfoPerTarget: artifactInfoPerTarget,
             casValidationInfos: casValidationInfos.values,
             postBuildSettingsInfo: postBuildSettingsInfo,
+            dependencyDiagnosticInfoPerTarget: dependencyDiagnosticInfoPerTarget,
             staleFileRemovalIdentifierPerTarget: staleFileRemovalIdentifierPerTarget,
             settingsPerTarget: settingsPerTarget,
             delegate: delegate,

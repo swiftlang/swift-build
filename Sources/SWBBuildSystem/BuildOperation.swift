@@ -979,14 +979,16 @@ package final class BuildOperation: BuildSystemOperation {
     package func taskDiscoveredRequiredTargetDependency(target: ConfiguredTarget, antecedent: ConfiguredTarget, reason: RequiredTargetDependencyReason, warningLevel: BooleanWarningLevel) {
         if !transitiveDependencyExists(target: target, antecedent: antecedent) {
 
-            // Ensure we only diagnose missing dependencies when platform and SDK variant match. We perform this check as late as possible since computing settings can be expensive.
-            let targetSettings = requestContext.getCachedSettings(target.parameters, target: target.target)
-            let antecedentSettings = requestContext.getCachedSettings(antecedent.parameters, target: antecedent.target)
-            guard targetSettings.platform?.name == antecedentSettings.platform?.name && targetSettings.sdkVariant?.name == antecedentSettings.sdkVariant?.name else {
+            // Ensure we only diagnose missing dependencies when platform and SDK variant match.
+            guard let targetInfo = buildDescription.dependencyDiagnosticInfoPerTarget[target],
+                  let antecedentInfo = buildDescription.dependencyDiagnosticInfoPerTarget[antecedent] else {
+                return
+            }
+            guard targetInfo.platformName == antecedentInfo.platformName && targetInfo.sdkVariantName == antecedentInfo.sdkVariantName else {
                 return
             }
             // Implicit dependency domains allow projects to build multiple copies of a module in a workspace with implicit dependencies enabled, so never diagnose a cross-domain dependency.
-            guard targetSettings.globalScope.evaluate(BuiltinMacros.IMPLICIT_DEPENDENCY_DOMAIN) == antecedentSettings.globalScope.evaluate(BuiltinMacros.IMPLICIT_DEPENDENCY_DOMAIN) else {
+            guard targetInfo.implicitDependencyDomain == antecedentInfo.implicitDependencyDomain else {
                 return
             }
 
