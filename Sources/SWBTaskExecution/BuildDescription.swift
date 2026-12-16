@@ -162,18 +162,52 @@ package final class BuildDescription: Serializable, Sendable, Encodable, Cacheab
     package let casValidationInfos: [CASValidationInfo]
 
     package struct PostBuildSettingsInfo: Sendable {
+        package struct ModuleCachePruningInfo: Sendable {
+            package struct IndexModuleSchedule: Sendable, Hashable, Comparable {
+                package var path: Path
+                package var interval: Int
+                package var expiration: Int
+
+                package init(path: Path, interval: Int, expiration: Int) {
+                    self.path = path
+                    self.interval = interval
+                    self.expiration = expiration
+                }
+
+                package static func < (lhs: Self, rhs: Self) -> Bool {
+                    (lhs.path, lhs.interval, lhs.expiration) < (rhs.path, rhs.interval, rhs.expiration)
+                }
+            }
+
+            package var explicitModulesDirectories: Set<Path>
+            package var explicitModulesPruneAfter: Double
+            package var explicitModulesPruneInterval: Double
+            package var indexModuleSchedules: Set<IndexModuleSchedule>
+            package var libclangPath: Path?
+
+            package init(explicitModulesDirectories: Set<Path> = [], explicitModulesPruneAfter: Double = 604800 /* 7 days */, explicitModulesPruneInterval: Double = 86400 /* 1 day */, indexModuleSchedules: Set<IndexModuleSchedule> = [], libclangPath: Path? = nil) {
+                self.explicitModulesDirectories = explicitModulesDirectories
+                self.explicitModulesPruneAfter = explicitModulesPruneAfter
+                self.explicitModulesPruneInterval = explicitModulesPruneInterval
+                self.indexModuleSchedules = indexModuleSchedules
+                self.libclangPath = libclangPath
+            }
+        }
+
         package var verifyClangScannerNegativeStatCache: Bool
         package var compilationCacheKeepCASDirectory: Bool
         package var compilationCacheCASPath: Path
         package var keepGlobalModuleCacheDirectory: Bool
         package var moduleCacheDir: Path
+        package var moduleCachePruning: ModuleCachePruningInfo
 
-        package init(verifyClangScannerNegativeStatCache: Bool = false, compilationCacheKeepCASDirectory: Bool = false, compilationCacheCASPath: Path = Path(""), keepGlobalModuleCacheDirectory: Bool = false, moduleCacheDir: Path = Path("")) {
+        package init(verifyClangScannerNegativeStatCache: Bool = false, compilationCacheKeepCASDirectory: Bool = false, compilationCacheCASPath: Path = Path(""), keepGlobalModuleCacheDirectory: Bool = false, moduleCacheDir: Path = Path(""), moduleCachePruning: ModuleCachePruningInfo = .init()) {
             self.verifyClangScannerNegativeStatCache = verifyClangScannerNegativeStatCache
             self.compilationCacheKeepCASDirectory = compilationCacheKeepCASDirectory
             self.compilationCacheCASPath = compilationCacheCASPath
             self.keepGlobalModuleCacheDirectory = keepGlobalModuleCacheDirectory
             self.moduleCacheDir = moduleCacheDir
+            self.moduleCachePruning = moduleCachePruning
         }
     }
 
@@ -1789,21 +1823,61 @@ extension BuildDescription.CASValidationInfo: Serializable {
 
 extension BuildDescription.PostBuildSettingsInfo: Serializable {
     package func serialize<T>(to serializer: T) where T : Serializer {
-        serializer.serializeAggregate(5) {
+        serializer.serializeAggregate(6) {
             serializer.serialize(verifyClangScannerNegativeStatCache)
             serializer.serialize(compilationCacheKeepCASDirectory)
             serializer.serialize(compilationCacheCASPath)
             serializer.serialize(keepGlobalModuleCacheDirectory)
             serializer.serialize(moduleCacheDir)
+            serializer.serialize(moduleCachePruning)
         }
     }
 
     package init(from deserializer: any Deserializer) throws {
-        try deserializer.beginAggregate(5)
+        try deserializer.beginAggregate(6)
         self.verifyClangScannerNegativeStatCache = try deserializer.deserialize()
         self.compilationCacheKeepCASDirectory = try deserializer.deserialize()
         self.compilationCacheCASPath = try deserializer.deserialize()
         self.keepGlobalModuleCacheDirectory = try deserializer.deserialize()
         self.moduleCacheDir = try deserializer.deserialize()
+        self.moduleCachePruning = try deserializer.deserialize()
+    }
+}
+
+extension BuildDescription.PostBuildSettingsInfo.ModuleCachePruningInfo.IndexModuleSchedule: Serializable {
+    package func serialize<T>(to serializer: T) where T : Serializer {
+        serializer.serializeAggregate(3) {
+            serializer.serialize(path)
+            serializer.serialize(interval)
+            serializer.serialize(expiration)
+        }
+    }
+
+    package init(from deserializer: any Deserializer) throws {
+        try deserializer.beginAggregate(3)
+        self.path = try deserializer.deserialize()
+        self.interval = try deserializer.deserialize()
+        self.expiration = try deserializer.deserialize()
+    }
+}
+
+extension BuildDescription.PostBuildSettingsInfo.ModuleCachePruningInfo: Serializable {
+    package func serialize<T>(to serializer: T) where T : Serializer {
+        serializer.serializeAggregate(5) {
+            serializer.serialize(explicitModulesDirectories)
+            serializer.serialize(explicitModulesPruneAfter)
+            serializer.serialize(explicitModulesPruneInterval)
+            serializer.serialize(indexModuleSchedules)
+            serializer.serialize(libclangPath)
+        }
+    }
+
+    package init(from deserializer: any Deserializer) throws {
+        try deserializer.beginAggregate(5)
+        self.explicitModulesDirectories = try deserializer.deserialize()
+        self.explicitModulesPruneAfter = try deserializer.deserialize()
+        self.explicitModulesPruneInterval = try deserializer.deserialize()
+        self.indexModuleSchedules = try deserializer.deserialize()
+        self.libclangPath = try deserializer.deserialize()
     }
 }

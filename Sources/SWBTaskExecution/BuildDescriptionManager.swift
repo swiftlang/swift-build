@@ -195,6 +195,8 @@ package final class BuildDescriptionManager: Sendable {
             }
         }
         var casValidationInfos: OrderedDictionary<CASValidationInfoKey, BuildDescription.CASValidationInfo> = [:]
+        var moduleCachePruningInfo = BuildDescription.PostBuildSettingsInfo.ModuleCachePruningInfo()
+        let hostOperatingSystem = planRequest.workspaceContext.core.hostOperatingSystem
 
         let buildGraph = planRequest.buildGraph
         let validateCASPreBuild = UserDefaults.enableCASValidation
@@ -242,6 +244,38 @@ package final class BuildDescriptionManager: Sendable {
                 }
             }
 
+            do {
+                let scope = settings.globalScope
+                moduleCachePruningInfo.explicitModulesDirectories.insert(scope.evaluate(BuiltinMacros.CLANG_EXPLICIT_MODULES_OUTPUT_PATH))
+                moduleCachePruningInfo.explicitModulesDirectories.insert(scope.evaluate(BuiltinMacros.SWIFT_EXPLICIT_MODULES_OUTPUT_PATH))
+                moduleCachePruningInfo.explicitModulesDirectories.insert(scope.evaluate(BuiltinMacros.SDK_EXPLICIT_MODULES_OUTPUT_PATH))
+                if let value = Double(scope.evaluate(BuiltinMacros.CLANG_MODULES_PRUNE_AFTER)) {
+                    moduleCachePruningInfo.explicitModulesPruneAfter = value
+                }
+                if let value = Double(scope.evaluate(BuiltinMacros.CLANG_MODULES_PRUNE_INTERVAL)) {
+                    moduleCachePruningInfo.explicitModulesPruneInterval = value
+                }
+
+                // Recorded regardless of the request kind; the build operation only applies these to index builds.
+                if scope.swiftBuildPrunesIndexModuleCache,
+                   let interval = Int(scope.evaluate(BuiltinMacros.INDEX_MODULES_PRUNE_INTERVAL)),
+                   let expiration = Int(scope.evaluate(BuiltinMacros.INDEX_MODULES_PRUNE_AFTER)) {
+                    moduleCachePruningInfo.indexModuleSchedules.insert(.init(path: scope.evaluate(BuiltinMacros.INDEX_MODULE_CACHE_DIR), interval: interval, expiration: expiration))
+                }
+
+                let configuredLibclangPath = scope.evaluate(BuiltinMacros.CLANG_EXPLICIT_MODULES_LIBCLANG_PATH)
+                if !configuredLibclangPath.isEmpty {
+                    moduleCachePruningInfo.libclangPath = Path(configuredLibclangPath)
+                } else if moduleCachePruningInfo.libclangPath == nil {
+                    for toolchain in settings.toolchains {
+                        if let path = toolchain.librarySearchPaths.findLibrary(operatingSystem: hostOperatingSystem, basename: "clang") {
+                            moduleCachePruningInfo.libclangPath = path
+                            break
+                        }
+                    }
+                }
+            }
+
             staleFileRemovalIdentifierPerTarget[target] = plan.staleFileRemovalTaskIdentifier(for: target)
             settingsPerTarget[target] = settings
         }
@@ -252,7 +286,8 @@ package final class BuildDescriptionManager: Sendable {
             compilationCacheKeepCASDirectory: requestSettings.globalScope.evaluate(BuiltinMacros.COMPILATION_CACHE_KEEP_CAS_DIRECTORY),
             compilationCacheCASPath: requestSettings.globalScope.evaluate(BuiltinMacros.COMPILATION_CACHE_CAS_PATH),
             keepGlobalModuleCacheDirectory: requestSettings.globalScope.evaluate(BuiltinMacros.KEEP_GLOBAL_MODULE_CACHE_DIRECTORY),
-            moduleCacheDir: requestSettings.globalScope.evaluate(BuiltinMacros.MODULE_CACHE_DIR)
+            moduleCacheDir: requestSettings.globalScope.evaluate(BuiltinMacros.MODULE_CACHE_DIR),
+            moduleCachePruning: moduleCachePruningInfo
         )
 
         let definingTargetsByModuleName = {

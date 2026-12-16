@@ -1517,42 +1517,19 @@ internal final class OperationSystemAdaptor: SWBLLBuild.BuildSystemDelegate, Act
         var indexModulesPruneSchedules = Set<[Int]>()
         var libclangPath: Path?
 
-        init(operation: BuildOperation, core: Core) {
-            for target in operation.buildDescription.targetTaskCounts.keys {
-                let targetSettings = operation.requestContext.getCachedSettings(target.parameters, target: target.target)
-                let scope = targetSettings.globalScope
+        init(operation: BuildOperation) {
+            let info = operation.buildDescription.postBuildSettingsInfo.moduleCachePruning
+            explicitModulesDirectories = info.explicitModulesDirectories
+            explicitModulesPruneAfter = info.explicitModulesPruneAfter
+            explicitModulesPruneInterval = info.explicitModulesPruneInterval
+            libclangPath = info.libclangPath
 
-                explicitModulesDirectories.insert(scope.evaluate(BuiltinMacros.CLANG_EXPLICIT_MODULES_OUTPUT_PATH))
-                explicitModulesDirectories.insert(scope.evaluate(BuiltinMacros.SWIFT_EXPLICIT_MODULES_OUTPUT_PATH))
-                explicitModulesDirectories.insert(scope.evaluate(BuiltinMacros.SDK_EXPLICIT_MODULES_OUTPUT_PATH))
-                if let value = TimeInterval(scope.evaluate(BuiltinMacros.CLANG_MODULES_PRUNE_AFTER)) {
-                    explicitModulesPruneAfter = value
-                }
-                if let value = TimeInterval(scope.evaluate(BuiltinMacros.CLANG_MODULES_PRUNE_INTERVAL)) {
-                    explicitModulesPruneInterval = value
-                }
-
-                // Use the longest index module cache pruning schedule any target sets, independent of target order.
-                if operation.request.enableIndexBuildArena,
-                   scope.swiftBuildPrunesIndexModuleCache,
-                   let targetInterval = Int(scope.evaluate(BuiltinMacros.INDEX_MODULES_PRUNE_INTERVAL)),
-                   let targetExpiration = Int(scope.evaluate(BuiltinMacros.INDEX_MODULES_PRUNE_AFTER)) {
-                    indexModuleCachePaths.insert(scope.evaluate(BuiltinMacros.INDEX_MODULE_CACHE_DIR))
-                    indexModulesPruneInterval = max(indexModulesPruneInterval, targetInterval)
-                    indexModulesPruneAfter = max(indexModulesPruneAfter, targetExpiration)
-                    indexModulesPruneSchedules.insert([targetInterval, targetExpiration])
-                }
-
-                let configuredLibclangPath = scope.evaluate(BuiltinMacros.CLANG_EXPLICIT_MODULES_LIBCLANG_PATH)
-                if !configuredLibclangPath.isEmpty {
-                    libclangPath = Path(configuredLibclangPath)
-                } else if libclangPath == nil {
-                    for toolchain in targetSettings.toolchains {
-                        if let path = toolchain.librarySearchPaths.findLibrary(operatingSystem: core.hostOperatingSystem, basename: "clang") {
-                            libclangPath = path
-                            break
-                        }
-                    }
+            if operation.request.enableIndexBuildArena {
+                for schedule in info.indexModuleSchedules {
+                    indexModuleCachePaths.insert(schedule.path)
+                    indexModulesPruneInterval = max(indexModulesPruneInterval, schedule.interval)
+                    indexModulesPruneAfter = max(indexModulesPruneAfter, schedule.expiration)
+                    indexModulesPruneSchedules.insert([schedule.interval, schedule.expiration])
                 }
             }
         }
@@ -1578,7 +1555,7 @@ internal final class OperationSystemAdaptor: SWBLLBuild.BuildSystemDelegate, Act
         self.core = core
         self.dynamicOperationContext = DynamicTaskOperationContext(core: core, buildCommand: operation.request.buildCommand, definingTargetsByModuleName: operation.buildDescription.definingTargetsByModuleName)
         self.queue = SWBQueue(label: "SWBBuildSystem.OperationSystemAdaptor.queue", qos: operation.request.qos, autoreleaseFrequency: .workItem)
-        self.moduleCachePruningInputs = ModuleCachePruningInputs(operation: operation, core: core)
+        self.moduleCachePruningInputs = ModuleCachePruningInputs(operation: operation)
     }
 
     /// Reset the operation for a new build.
@@ -1586,7 +1563,7 @@ internal final class OperationSystemAdaptor: SWBLLBuild.BuildSystemDelegate, Act
         self.operation = operation
         self.buildOutputDelegate = buildOutputDelegate
         self.priorBuildDescription = priorBuildDescription
-        self.moduleCachePruningInputs = ModuleCachePruningInputs(operation: operation, core: core)
+        self.moduleCachePruningInputs = ModuleCachePruningInputs(operation: operation)
 
         assert(commandOutputDelegates.isEmpty)
         commandOutputDelegates.removeAll()
