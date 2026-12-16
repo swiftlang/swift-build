@@ -66,7 +66,7 @@ package struct BuildDescriptionSignatureComponents: Codable, Hashable, Sendable 
     /// the version — so an updated SDK forces a fresh build description rather than reusing the previous one from disk.
     let sdkInputsSignature: FilesSignature
 
-    /// The paths of the registered toolchains, sorted.
+    /// The paths of the registered toolchains, in the registry's fixed order.
     ///
     /// External toolchains can move between builds without any other input changing: the Metal Toolchain component
     /// is mounted under a new random directory name each time (e.g. after a reboot). Tool paths inside the build
@@ -116,7 +116,7 @@ package struct BuildDescriptionSignatureComponents: Codable, Hashable, Sendable 
 
         // Include where each toolchain lives, so a toolchain that moved (e.g. the Metal Toolchain's cryptex mount,
         // renamed on every mount) forces a fresh build description instead of reusing one with stale tool paths.
-        toolchainPaths = request.workspaceContext.core.toolchainRegistry.toolchains.map(\.path).sorted()
+        toolchainPaths = request.workspaceContext.core.toolchainRegistry.toolchains.map(\.path)
     }
 }
 
