@@ -88,15 +88,11 @@ package final class GlobalProductPlan: GlobalTargetInfoProvider
     let buildDirectories: BuildDirectoryContext
 
     /// Whether this build requires a VFS.
-    var needsVFS: Bool { return needsVFSCache.getValue(self) }
-    private var needsVFSCache = LazyCache { (plan: GlobalProductPlan) -> Bool in
+    let needsVFS: Bool
+
+    private static func computeNeedsVFS(targets: some Sequence<ConfiguredTarget>, targetSettings: (ConfiguredTarget) -> Settings) -> Bool {
         // We enable the VFS iff some target provides a user-defined module.
-        for ct in plan.targetGateNodes.keys {
-            if plan.getTargetSettings(ct).globalScope.evaluate(BuiltinMacros.DEFINES_MODULE) {
-                return true
-            }
-        }
-        return false
+        targets.contains { targetSettings($0).globalScope.evaluate(BuiltinMacros.DEFINES_MODULE) }
     }
 
     /// Maps targets to the set of macro implementations they should load when compiling Swift code.
@@ -357,6 +353,7 @@ package final class GlobalProductPlan: GlobalTargetInfoProvider
         }
 
         self.targetGateNodes = Self.constructTargetGateNodes(buildGraph: planRequest.buildGraph, enableIndexBuildArena: planRequest.buildRequest.enableIndexBuildArena, targetSettings: targetSettings, nodeCreationDelegate: nodeCreationDelegate)
+        self.needsVFS = Self.computeNeedsVFS(targets: self.targetGateNodes.keys, targetSettings: targetSettings)
         (self.hostedTargetsForTargets, self.hostTargetForTargets) = Self.computeHostingRelationships(buildGraph: planRequest.buildGraph, buildRequestContext: planRequest.buildRequestContext, delegate: delegate)
         self.duplicatedProductNames = Self.computeDuplicateProductNames(buildGraph: planRequest.buildGraph, buildRequestContext: planRequest.buildRequestContext)
         self.targetToProducingTargetForNearestEnclosingProduct = Self.computeTargetsProducingEnclosingProducts(buildGraph: planRequest.buildGraph, productPathsToProducingTargets: productPathsToProducingTargets, buildRequestContext: planRequest.buildRequestContext)
