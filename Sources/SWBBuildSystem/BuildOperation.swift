@@ -2346,9 +2346,23 @@ internal final class OperationSystemAdaptor: SWBLLBuild.BuildSystemDelegate, Act
             return nil
         }
 
-        // Make sure we're stable between runs and then pick the "best" target
-        guard let selectedTarget = cmdInfos.map(\.target).sorted().one(by: {
-            self.operation.requestContext.selectConfiguredTargetForIndex($0, $1, hasEnabledIndexBuildArena: true, runDestination: buildRequest.parameters.activeRunDestination)
+        var platformAndSDKVariantPerTarget: [ConfiguredTarget: BuildRequestContext.PlatformAndSDKVariant] = [:]
+        for target in cmdInfos.map(\.target) {
+            if let platformAndSDKVariant = self.operation.requestContext.platformAndSDKVariantFromRunDestination(for: target, hasEnabledIndexBuildArena: true) {
+                platformAndSDKVariantPerTarget[target] = platformAndSDKVariant
+            } else if let settingsInfo = description.targetSettingsInfoPerTarget[target] {
+                platformAndSDKVariantPerTarget[target] = BuildRequestContext.PlatformAndSDKVariant(platform: settingsInfo.platformName.flatMap { core.platformRegistry.lookup(name: $0) }, sdkVariant: settingsInfo.sdkVariantName)
+            } else {
+                assertionFailure("missing target settings info for '\(target.target.name)' in the build description")
+                return nil
+            }
+        }
+
+        guard let selectedTarget = cmdInfos.map(\.target).sorted().one(by: { lhs, rhs in
+            guard let lhsPlatform = platformAndSDKVariantPerTarget[lhs], let rhsPlatform = platformAndSDKVariantPerTarget[rhs] else {
+                return lhs
+            }
+            return self.operation.requestContext.selectConfiguredTargetForIndex(lhs, lhsPlatform, rhs, rhsPlatform, runDestination: buildRequest.parameters.activeRunDestination)
         }) else {
             // This shouldn't actually be possible - `one` returns `nil` only
             // the initial array is empty, which it isn't.

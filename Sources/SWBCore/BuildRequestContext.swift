@@ -255,28 +255,43 @@ extension BuildRequestContext {
         })
     }
 
+    public struct PlatformAndSDKVariant: Sendable {
+        public let platform: Platform?
+        public let sdkVariant: String?
+
+        public init(platform: Platform?, sdkVariant: String?) {
+            self.platform = platform
+            self.sdkVariant = sdkVariant
+        }
+    }
+
+    public func platformAndSDKVariantFromRunDestination(for target: ConfiguredTarget, hasEnabledIndexBuildArena: Bool) -> PlatformAndSDKVariant? {
+        guard hasEnabledIndexBuildArena,
+              let activeRunDestination = target.parameters.activeRunDestination,
+              let platform = workspaceContext.core.platformRegistry.lookup(name: activeRunDestination.platform) else {
+            return nil
+        }
+        return PlatformAndSDKVariant(platform: platform, sdkVariant: activeRunDestination.sdkVariant)
+    }
+
     /// Given the targets configured for multiple platforms, select the most appropriate one for the index service to use.
     public func selectConfiguredTargetForIndex(_ lhs: ConfiguredTarget, _ rhs: ConfiguredTarget, hasEnabledIndexBuildArena: Bool, runDestination: RunDestinationInfo?) -> ConfiguredTarget {
-        struct PlatformAndSDKVariant {
-            let platform: Platform?
-            let sdkVariant: String?
-        }
         func platformAndSDKVariant(for target: ConfiguredTarget) -> PlatformAndSDKVariant {
-            if hasEnabledIndexBuildArena,
-               let activeRunDestination = target.parameters.activeRunDestination,
-               let platform = workspaceContext.core.platformRegistry.lookup(name: activeRunDestination.platform) {
-                // Configured targets include their platform in parameters, we can use it directly and avoid the expense of `getCachedSettings()` calls.
-                // If in future `ConfiguredTarget` carries along an instance of its Settings, we can avoid this check and go back to using `Settings` without the cost of `getCachedSettings`.
-                return PlatformAndSDKVariant(platform: platform, sdkVariant: activeRunDestination.sdkVariant)
-            } else {
-                let settings = getCachedSettings(target.parameters, target: target.target)
-                return PlatformAndSDKVariant(platform: settings.platform, sdkVariant: settings.sdkVariant?.name)
+            if let platformAndSDKVariant = platformAndSDKVariantFromRunDestination(for: target, hasEnabledIndexBuildArena: hasEnabledIndexBuildArena) {
+                return platformAndSDKVariant
             }
+            // If in future `ConfiguredTarget` carries along an instance of its Settings, we can avoid this and use `Settings` without the cost of `getCachedSettings`.
+            let settings = getCachedSettings(target.parameters, target: target.target)
+            return PlatformAndSDKVariant(platform: settings.platform, sdkVariant: settings.sdkVariant?.name)
         }
 
         let lhsPlatform = platformAndSDKVariant(for: lhs)
         let rhsPlatform = platformAndSDKVariant(for: rhs)
+        return selectConfiguredTargetForIndex(lhs, lhsPlatform, rhs, rhsPlatform, runDestination: runDestination)
+    }
 
+    /// Given the targets configured for multiple platforms and their platforms and SDK variants, select the most appropriate one for the index service to use.
+    public func selectConfiguredTargetForIndex(_ lhs: ConfiguredTarget, _ lhsPlatform: PlatformAndSDKVariant, _ rhs: ConfiguredTarget, _ rhsPlatform: PlatformAndSDKVariant, runDestination: RunDestinationInfo?) -> ConfiguredTarget {
         func matchesPlatform(_ platformAndVar: PlatformAndSDKVariant, platformName: String, sdkVariant: String?) -> Bool {
             guard platformAndVar.platform?.name == platformName else { return false }
             guard let settingsSDKVar = platformAndVar.sdkVariant, let sdkVariant else { return true }
