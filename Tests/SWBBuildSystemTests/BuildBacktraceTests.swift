@@ -140,7 +140,7 @@ fileprivate struct BuildBacktraceTests: CoreBasedTests {
                     results.checkBacktrace(task, [
                         "<category='ruleInputRebuilt' description='an input of 'Compile foo.c (\(results.runDestinationTargetArchitecture))' changed'>",
                         "<category='ruleInputRebuilt' description='the task producing file '\(SRCROOT.str)/build/aProject.build/Debug/TargetFoo.build/Objects-normal/\(results.runDestinationTargetArchitecture)/7187679823f38a2a940e0043cdf9d637-common-args.resp' ran'>",
-                        "<category='ruleSignatureChanged' description='signature of 'Write 7187679823f38a2a940e0043cdf9d637-common-args.resp (\(results.runDestinationTargetArchitecture))' changed: file contents changed [inserted 'DMY_DEF -']'>"
+                        "<category='ruleSignatureChanged' description='signature of 'Write 7187679823f38a2a940e0043cdf9d637-common-args.resp (\(results.runDestinationTargetArchitecture))' changed: file contents changed [inserted '-DMY_DEF']'>"
                     ])
                 }
                 if tester.fs.fileSystemMode == .checksumOnly {
@@ -158,7 +158,7 @@ fileprivate struct BuildBacktraceTests: CoreBasedTests {
                             "<category='ruleInputRebuilt' description='the task producing file '\(SRCROOT.str)/build/aProject.build/Debug/TargetBar.build/Objects-normal/\(results.runDestinationTargetArchitecture)/bar.o' ran'>",
                             "<category='ruleInputRebuilt' description='an input of 'Compile bar.c (\(results.runDestinationTargetArchitecture))' changed'>",
                             "<category='ruleInputRebuilt' description='the task producing file '\(SRCROOT.str)/build/aProject.build/Debug/TargetBar.build/Objects-normal/\(results.runDestinationTargetArchitecture)/7187679823f38a2a940e0043cdf9d637-common-args.resp' ran'>",
-                            "<category='ruleSignatureChanged' description='signature of 'Write 7187679823f38a2a940e0043cdf9d637-common-args.resp (\(results.runDestinationTargetArchitecture))' changed: file contents changed [inserted 'DMY_DEF -']'>"
+                            "<category='ruleSignatureChanged' description='signature of 'Write 7187679823f38a2a940e0043cdf9d637-common-args.resp (\(results.runDestinationTargetArchitecture))' changed: file contents changed [inserted '-DMY_DEF']'>"
                         ])
                     }
                 }
@@ -657,7 +657,7 @@ fileprivate struct BuildBacktraceTests: CoreBasedTests {
                         results.checkBacktrace(task, [
                             "<category='ruleInputRebuilt' description='an input of 'Compile foo.c (\(results.runDestinationTargetArchitecture))' changed'>",
                             .regex(#/<category='ruleInputRebuilt' description='the task producing file '.*-common-args.resp' ran'>/#),
-                            .regex(#/<category='ruleSignatureChanged' description='signature of 'Write .*-common-args.resp \(.*\)' changed: file contents changed \[inserted 'DMY_DEF -'\]'>/#)
+                            .regex(#/<category='ruleSignatureChanged' description='signature of 'Write .*-common-args.resp \(.*\)' changed: file contents changed \[inserted '-DMY_DEF'\]'>/#)
                         ])
                     }
                     results.checkTask(.matchTargetName("TargetFoo"), .matchRuleType("SwiftDriver Compilation")) { task in

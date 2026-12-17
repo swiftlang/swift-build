@@ -12,6 +12,11 @@
 
 extension CollectionDifference<String> {
     package var humanReadableDescription: String {
+        humanReadableDescription(maximumChangeCount: nil)
+    }
+
+    /// Describes at most `maximumChangeCount` changes and summarizes the rest as a count.
+    package func humanReadableDescription(maximumChangeCount: Int?) -> String {
         var changeDescriptions: [String] = []
         var reportedMoves: Set<Int> = []
         for change in self.inferringMoves() {
@@ -34,6 +39,10 @@ extension CollectionDifference<String> {
                     changeDescriptions.append("removed '\(element)'")
                 }
             }
+        }
+        if let maximumChangeCount, changeDescriptions.count > maximumChangeCount {
+            let omittedChangeCount = changeDescriptions.count - maximumChangeCount
+            return (changeDescriptions.prefix(maximumChangeCount) + ["and \(omittedChangeCount) more"]).joined(separator: ", ")
         }
         return changeDescriptions.joined(separator: ", ")
     }
