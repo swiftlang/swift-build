@@ -874,6 +874,11 @@ public class TaskProducerContext: StaleFileRemovalContext, BuildFileResolution
                 return false
             }
 
+            // Metal files compile into a metallib, not into object files. In a wrapped product such as a bundle the metallib is a resource, so Metal sources don't contribute to the bundle's binary. In a standalone product such as a metal library the metallib is the product itself, so they still count.
+            if buildFile.fileType.identifier == "sourcecode.metal" && !(settings.productType is StandaloneExecutableProductTypeSpec) {
+                return false
+            }
+
             return true
         }.count > 0 || scope.generatesAppleGenericVersioningFile(context) || scope.generatesKernelExtensionModuleInfoFile(context, settings, sourcesBuildPhase)
 

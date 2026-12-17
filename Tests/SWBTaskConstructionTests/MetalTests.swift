@@ -118,4 +118,126 @@ fileprivate struct MetalTests: CoreBasedTests {
             }
         }
     }
+
+    @Test(.requireSDKs(.macOS))
+    func packageResourceBundleWithMetalHasNoMissingCreator() async throws {
+        try await withTemporaryDirectory { (tmpDir: Path) in
+            let swiftCompilerPath = try await self.swiftCompilerPath
+            let swiftVersion = try await self.swiftVersion
+            let testProject = TestPackageProject(
+                "Repro",
+                sourceRoot: tmpDir,
+                groupTree: TestGroup(
+                    "Sources",
+                    children: [
+                        TestFile("Shader.metal"),
+                        TestFile("Repro.swift"),
+                    ]),
+                buildConfigurations: [
+                    TestBuildConfiguration(
+                        "Debug",
+                        buildSettings: [
+                            "CODE_SIGN_IDENTITY": "-",
+                            "GENERATE_INFOPLIST_FILE": "YES",
+                            "PRODUCT_NAME": "$(TARGET_NAME)",
+                            "SDKROOT": "macosx",
+                            "SWIFT_EXEC": swiftCompilerPath.str,
+                            "SWIFT_VERSION": swiftVersion,
+                        ]
+                    ),
+                ],
+                targets: [
+                    TestStandardTarget(
+                        "Repro",
+                        type: .objectFile,
+                        buildConfigurations: [
+                            TestBuildConfiguration(
+                                "Debug",
+                                buildSettings: [
+                                    "PACKAGE_RESOURCE_TARGET_KIND": "regular",
+                                ]
+                            ),
+                        ],
+                        buildPhases: [
+                            TestSourcesBuildPhase(["Repro.swift"]),
+                        ],
+                        dependencies: ["Repro_Repro"]
+                    ),
+                    TestStandardTarget(
+                        "Repro_Repro",
+                        type: .bundle,
+                        buildConfigurations: [
+                            TestBuildConfiguration(
+                                "Debug",
+                                buildSettings: [
+                                    "EXECUTABLE_NAME": "",
+                                    "PACKAGE_RESOURCE_TARGET_KIND": "resource",
+                                ]
+                            ),
+                        ],
+                        buildPhases: [
+                            TestSourcesBuildPhase(["Shader.metal"]),
+                        ]
+                    ),
+                ])
+
+            let core = try await getCore()
+            let tester = try TaskConstructionTester(core, testProject)
+            await tester.checkBuild(BuildParameters(configuration: "Debug"), runDestination: .macOS) { results in
+                results.checkNoDiagnostics()
+                results.checkTarget("Repro_Repro") { target in
+                    results.checkTask(.matchTarget(target), .matchRuleType("CompileMetalFile")) { _ in }
+                    results.checkTask(.matchTarget(target), .matchRuleType("MetalLink")) { task in
+                        task.checkOutputs(contain: [.path("\(tmpDir.str)/build/Debug/Repro_Repro.bundle/Contents/Resources/default.metallib")])
+                    }
+                    results.checkTask(.matchTarget(target), .matchRuleType("CodeSign")) { task in
+                        task.checkNoInputs(contain: [.path("\(tmpDir.str)/build/Debug/Repro_Repro.bundle/Contents/MacOS")])
+                        task.checkNoOutputs(contain: [.path("\(tmpDir.str)/build/Debug/Repro_Repro.bundle/Contents/MacOS")])
+                    }
+                }
+            }
+        }
+    }
+
+    @Test(.requireSDKs(.macOS))
+    func metalLibraryTargetStillProducesItsProduct() async throws {
+        try await withTemporaryDirectory { (tmpDir: Path) in
+            let testProject = TestProject(
+                "aProject",
+                sourceRoot: tmpDir,
+                groupTree: TestGroup(
+                    "Sources",
+                    children: [
+                        TestFile("Shader.metal"),
+                    ]),
+                buildConfigurations: [
+                    TestBuildConfiguration(
+                        "Debug",
+                        buildSettings: [
+                            "PRODUCT_NAME": "$(TARGET_NAME)",
+                            "SDKROOT": "macosx",
+                        ]
+                    ),
+                ],
+                targets: [
+                    TestStandardTarget(
+                        "Shaders",
+                        type: .metalLibrary,
+                        buildPhases: [
+                            TestSourcesBuildPhase(["Shader.metal"]),
+                        ]
+                    ),
+                ])
+
+            let core = try await getCore()
+            let tester = try TaskConstructionTester(core, testProject)
+            // With DEPLOYMENT_LOCATION the product is written outside BUILT_PRODUCTS_DIR, so it is reachable there only through the symlink, which is planned only if the target is known to produce its product.
+            await tester.checkBuild(BuildParameters(configuration: "Debug", overrides: ["DEPLOYMENT_LOCATION": "YES"]), runDestination: .macOS) { results in
+                results.checkTarget("Shaders") { target in
+                    results.checkTask(.matchTarget(target), .matchRuleType("MetalLink")) { _ in }
+                    results.checkTask(.matchTarget(target), .matchRuleType("SymLink"), .matchRuleItem("\(tmpDir.str)/build/Debug/Shaders.metallib")) { _ in }
+                }
+            }
+        }
+    }
 }
