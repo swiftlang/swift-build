@@ -348,4 +348,81 @@ fileprivate struct CompilationCachingTaskConstructionTests: CoreBasedTests {
             results.checkNoDiagnostics()
         }
     }
+
+    @Test(.requireSDKs(.macOS), .skipIfEnvironmentVariableSet(key: .externalToolchainsDir))
+    func swiftCASSandboxEscapesExternalToolchainDir() async throws {
+        try await withTemporaryDirectory { tmpDirPath in
+            let fs = localFS
+            let toolchainsDir = tmpDirPath.join("Toolchains")
+            let extraToolchainPath = toolchainsDir.join("Extra.xctoolchain")
+            try fs.createDirectory(extraToolchainPath, recursive: true)
+            try await fs.writePlist(extraToolchainPath.join("ToolchainInfo.plist"), [
+                "CFBundleIdentifier": "com.example.ExtraToolchain",
+            ])
+
+            let core = try await Self.makeCore(environment: [EnvironmentKey.externalToolchainsDir.rawValue: toolchainsDir.str])
+            let developerDir = core.developerPath.path
+            let defaultToolchain = try #require(core.toolchainRegistry.defaultToolchain)
+            #expect(developerDir.isAncestor(of: defaultToolchain.path))
+            #expect(!developerDir.isAncestorOrEqual(of: extraToolchainPath))
+
+            let testProject = try await TestProject(
+                "aProject",
+                groupTree: TestGroup(
+                    "SomeFiles",
+                    children: [
+                        TestFile("main.swift"),
+                    ]),
+                buildConfigurations: [
+                    TestBuildConfiguration("Debug", buildSettings: [
+                        "PRODUCT_NAME": "$(TARGET_NAME)",
+                        "SWIFT_EXEC": swiftCompilerPath.str,
+                        "SWIFT_VERSION": swiftVersion,
+                        "SWIFT_ENABLE_EXPLICIT_MODULES": "YES",
+                        "SWIFT_ENABLE_COMPILE_CACHE": "YES",
+                        "SWIFT_ENABLE_CAS_SANDBOX": "YES",
+                        "COMPILATION_CACHE_CAS_PATH": tmpDirPath.join("CompilationCache").str,
+                    ]),
+                ],
+                targets: [
+                    TestStandardTarget(
+                        "Tool",
+                        type: .commandLineTool,
+                        buildConfigurations: [TestBuildConfiguration("Debug")],
+                        buildPhases: [TestSourcesBuildPhase(["main.swift"])]
+                    ),
+                ])
+            let testWorkspace = TestWorkspace("aWorkspace", projects: [testProject])
+            let tester = try TaskConstructionTester(core, testWorkspace)
+
+            func casFSEscapedPaths(in task: any PlannedTask) -> [String] {
+                let args = Array(task.commandLineAsStrings)
+                return zip(args, args.dropFirst()).filter { $0.0 == "-cas-fs-escape" }.map(\.1)
+            }
+
+            // Default toolchain under DEVELOPER_DIR should not emit a duplicate -cas-fs-escape.
+            await tester.checkBuild(runDestination: .macOS) { results in
+                results.checkTarget("Tool") { target in
+                    results.checkTask(.matchTarget(target), .matchRuleType("SwiftDriver Compilation")) { task in
+                        task.checkCommandLineContainsUninterrupted(["-cas-fs-escape", developerDir.str])
+                        #expect(!casFSEscapedPaths(in: task).contains(defaultToolchain.path.str))
+                    }
+                }
+                results.checkNoDiagnostics()
+            }
+
+            // A toolchain outside DEVELOPER_DIR selected via TOOLCHAINS must be escaped.
+            let customToolchainParams = BuildParameters(configuration: "Debug", overrides: ["TOOLCHAINS": "com.example.ExtraToolchain"])
+            await tester.checkBuild(customToolchainParams, runDestination: .macOS) { results in
+                results.checkTarget("Tool") { target in
+                    results.checkTask(.matchTarget(target), .matchRuleType("SwiftDriver Compilation")) { task in
+                        task.checkCommandLineContainsUninterrupted(["-cas-fs-escape", developerDir.str])
+                        task.checkCommandLineContainsUninterrupted(["-cas-fs-escape", extraToolchainPath.str])
+                        #expect(!casFSEscapedPaths(in: task).contains(defaultToolchain.path.str))
+                    }
+                }
+                results.checkNoDiagnostics()
+            }
+        }
+    }
 }
