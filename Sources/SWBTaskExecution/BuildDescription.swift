@@ -17,6 +17,7 @@ package import struct SWBProtocol.BuildDescriptionID
 package import struct SWBProtocol.BuildOperationTaskEnded
 package import struct SWBProtocol.TargetDependencyRelationship
 import class SWBTaskConstruction.ProductPlan
+import let SWBLLBuild.llbuildSupportsScanningInputsInParallel
 package import SWBMacro
 import Synchronization
 
@@ -941,7 +942,7 @@ package final class BuildDescriptionBuilder {
     /// Add a phony command definition for a task.
     ///
     /// - parameter task: The task to associate with the command.
-    func addPhonyCommand(_ task: any PlannedTask, inputs: [any PlannedNode], outputs: [any PlannedNode]) throws {
+    func addPhonyCommand(_ task: any PlannedTask, inputs: [any PlannedNode], outputs: [any PlannedNode], scansInputsInParallel: Bool) throws {
         // Amend the inputs and outputs.
         let inputs = amendedInputsForTask(task, inputs)
         let outputs = amendedOutputsForTask(task, outputs)
@@ -954,6 +955,9 @@ package final class BuildDescriptionBuilder {
                 $0["outputs"] = outputs.map { $0.identifier }
                 if task.repairViaOwnershipAnalysis {
                     $0["repair-via-ownership-analysis"] = true
+                }
+                if scansInputsInParallel && llbuildSupportsScanningInputsInParallel {
+                    $0["scan-inputs-in-parallel"] = true
                 }
             }
         }
