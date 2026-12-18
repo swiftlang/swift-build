@@ -583,7 +583,7 @@ package class FilesBasedBuildPhaseTaskProducerBase: PhasedTaskProducer {
                         // Note that we are looking up the version of the library that was copied into the build output from the xcframework processing task.
 
                         // Let the XCFrameworkTaskProducer log an errors here as this should only occur when an XCFramework is referenced on disk but is not actually present.
-                        if let xcframework = try? context.globalProductPlan.planRequest.buildRequestContext.getCachedXCFramework(at: path) {
+                        if let xcframework = try? await context.globalProductPlan.planRequest.buildRequestContext.getCachedXCFramework(at: path) {
                             // Find a library in the XCFramework which is compatible with the current platform.
                             // Note that we don't validate supported architectures here because this code path only executes for non-frameworks build phases (like copy files), and it might actually be desirable in this case for an embedded framework to have a subset of the architectures of the current target.
                             if let library = xcframework.findLibrary(sdk: context.sdk, sdkVariant: context.sdkVariant, architectures: scope.evaluate(BuiltinMacros.ARCHS)) {

@@ -17,14 +17,14 @@ import SWBTestSupport
 import SWBMacro
 
 fileprivate final class MockMacroExpressionParserDelegate : MacroExpressionParserDelegate {
-    func foundLiteralStringFragment(_ string: Input, parser: MacroExpressionParser) {}
+    func foundLiteralStringFragment(_ string: MacroExpressionParser.Input, parser: MacroExpressionParser) {}
     func foundStringFormOnlyLiteralStringFragment(_ string: MacroExpressionParserDelegate.Input, parser: MacroExpressionParser) {}
     func foundStartOfSubstitutionSubexpression(alwaysEvalAsString: Bool, parser: MacroExpressionParser) {}
     func foundStartOfMacroName(parser: MacroExpressionParser) {}
     func foundEndOfMacroName(wasBracketed: Bool, parser: MacroExpressionParser) {}
-    func foundRetrievalOperator(_ operatorName: Input, parser: MacroExpressionParser) {}
-    func foundStartOfReplacementOperator(_ operatorName: Input, parser: MacroExpressionParser) {}
-    func foundEndOfReplacementOperator(_ operatorName: Input, parser: MacroExpressionParser) {}
+    func foundRetrievalOperator(_ operatorName: MacroExpressionParser.Input, parser: MacroExpressionParser) {}
+    func foundStartOfReplacementOperator(_ operatorName: MacroExpressionParser.Input, parser: MacroExpressionParser) {}
+    func foundEndOfReplacementOperator(_ operatorName: MacroExpressionParser.Input, parser: MacroExpressionParser) {}
     func foundEndOfSubstitutionSubexpression(alwaysEvalAsString: Bool, parser: MacroExpressionParser) {}
     func foundListElementSeparator(_ string: MacroExpressionParserDelegate.Input, parser: MacroExpressionParser) {}
     func handleDiagnostic(_ diagnostic: MacroExpressionDiagnostic, parser: MacroExpressionParser) {}
@@ -114,10 +114,10 @@ fileprivate struct MacroExpressionParsingPerfTests: CoreBasedTests, PerfTests {
         // Finally, parse the strings.
         try await measure {
             final class MockDelegate : MacroExpressionParserDelegate {
-                func foundLiteralStringFragment(_ string: Input, parser: MacroExpressionParser) {
+                func foundLiteralStringFragment(_ string: MacroExpressionParser.Input, parser: MacroExpressionParser) {
                 }
 
-                func foundStringFormOnlyLiteralStringFragment(_ string: Input, parser: MacroExpressionParser) {
+                func foundStringFormOnlyLiteralStringFragment(_ string: MacroExpressionParser.Input, parser: MacroExpressionParser) {
                 }
 
                 func foundStartOfSubstitutionSubexpression(alwaysEvalAsString: Bool, parser: MacroExpressionParser) {
@@ -129,19 +129,19 @@ fileprivate struct MacroExpressionParsingPerfTests: CoreBasedTests, PerfTests {
                 func foundEndOfMacroName(wasBracketed: Bool, parser: MacroExpressionParser) {
                 }
 
-                func foundRetrievalOperator(_ operatorName: Input, parser: MacroExpressionParser) {
+                func foundRetrievalOperator(_ operatorName: MacroExpressionParser.Input, parser: MacroExpressionParser) {
                 }
 
-                func foundStartOfReplacementOperator(_ operatorName: Input, parser: MacroExpressionParser) {
+                func foundStartOfReplacementOperator(_ operatorName: MacroExpressionParser.Input, parser: MacroExpressionParser) {
                 }
 
-                func foundEndOfReplacementOperator(_ operatorName: Input, parser: MacroExpressionParser) {
+                func foundEndOfReplacementOperator(_ operatorName: MacroExpressionParser.Input, parser: MacroExpressionParser) {
                 }
 
                 func foundEndOfSubstitutionSubexpression(alwaysEvalAsString: Bool, parser: MacroExpressionParser) {
                 }
 
-                func foundListElementSeparator(_ string: Input, parser: MacroExpressionParser) {
+                func foundListElementSeparator(_ string: MacroExpressionParser.Input, parser: MacroExpressionParser) {
                 }
 
                 func handleDiagnostic(_ diagnostic: MacroExpressionDiagnostic, parser: MacroExpressionParser) {

@@ -95,6 +95,10 @@ add_library(SWBCore
   ProjectModel/WorkspaceHeaderIndex.swift
   Provisioning.swift
   ProvisioningTaskInputs.swift
+  RequestEvaluator/FileSystemInputs.swift
+  RequestEvaluator/RequestCache.swift
+  RequestEvaluator/RequestEvaluationObserver.swift
+  RequestEvaluator/RequestEvaluator.swift
   RunDestinationInfo.swift
   SDKRegistry.swift
   Settings/BuildRuleFile.swift

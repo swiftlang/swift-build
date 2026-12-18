@@ -336,7 +336,7 @@ class CopyFilesTaskProducer: FilesBasedBuildPhaseTaskProducerBase, FilesBasedBui
                 var xcFramework: XCFramework? = nil
                 do {
                     // We need to get the XCFramework from the library being copied.  This logic is the current way to do this.
-                    xcFramework = try XCFramework(path: resolvedBuildFile.absolutePath, fs: context.fs)
+                    xcFramework = try await context.globalProductPlan.planRequest.buildRequestContext.getCachedXCFramework(at: resolvedBuildFile.absolutePath)
                 } catch {
                     context.error(error.localizedDescription)
                 }

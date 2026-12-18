@@ -87,11 +87,11 @@ final class XCFrameworkContext: Sendable {
 
     /// Adds an xcframework to the cache.
     /// - Remark: This must only be used during the `.planning` phase.
-    func add(_ path: Path, for target: ConfiguredTarget, expectedSignature: String?, _ block: (XCFramework) -> (XCFramework.Library, Path)?) throws {
+    func add(_ path: Path, for target: ConfiguredTarget, expectedSignature: String?, _ block: (XCFramework) -> (XCFramework.Library, Path)?) async throws {
+        let xcframework = try await buildRequestContext.getCachedXCFramework(at: path)
+
         try state.withLock { state in
             precondition(!state.isFrozen)
-
-            let xcframework = try buildRequestContext.getCachedXCFramework(at: path)
 
             if let (library, outputDirectory) = block(xcframework) {
                 let outputs = try state.outputPathCache.outputPaths(for: xcframework, library: library, from: path, to: outputDirectory, fs: workspaceContext.fs)

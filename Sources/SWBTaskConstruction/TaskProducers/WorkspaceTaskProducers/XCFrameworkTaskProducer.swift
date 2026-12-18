@@ -27,12 +27,14 @@ final class XCFrameworkTaskProducer: StandardTaskProducer, TaskProducer {
     }
 
     /// Collects all of the XCFrameworks that are used within the project/workspace and adds them to a context object.
-    func prepare() {
-        targetContexts.forEach(prepare(context:))
+    func prepare() async {
+        for context in targetContexts {
+            await prepare(context: context)
+        }
         context.globalProductPlan.xcframeworkContext.freeze()
     }
 
-    private func prepare(context: TaskProducerContext) {
+    private func prepare(context: TaskProducerContext) async {
         let scope = context.settings.globalScope
         let currentPlatformFilter = PlatformFilter(scope)
 
@@ -98,7 +100,7 @@ final class XCFrameworkTaskProducer: StandardTaskProducer, TaskProducer {
                 do {
                     let xcframeworkPath = buildFile.absolutePath
                     let expectedSignature = (context.workspaceContext.workspace.lookupReference(for: buildFile.reference.guid) as? FileReference)?.expectedSignature
-                    try context.globalProductPlan.xcframeworkContext.add(xcframeworkPath, for: configuredTarget, expectedSignature: expectedSignature) { xcframework in
+                    try await context.globalProductPlan.xcframeworkContext.add(xcframeworkPath, for: configuredTarget, expectedSignature: expectedSignature) { xcframework in
                         guard let library = xcframework.findLibrary(sdk: context.sdk, sdkVariant: context.sdkVariant, architectures: context.settings.globalScope.evaluate(BuiltinMacros.ARCHS)) else {
                             let platformDisplayName = context.sdk?.targetBuildVersionPlatform(sdkVariant: context.sdkVariant)?.displayName(infoLookup: context) ?? context.platform?.displayName ?? "No Platform"
                             context.error("While building for \(platformDisplayName), no library for this platform was found in '\(xcframeworkPath.str)'.", location: .path(xcframeworkPath))

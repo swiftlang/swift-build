@@ -726,7 +726,7 @@ package final class SourcesTaskProducer: FilesBasedBuildPhaseTaskProducerBase, F
                     continue
                 }
 
-                guard let xcframework = try? context.globalProductPlan.planRequest.buildRequestContext.getCachedXCFramework(at: xcframeworkPath) else {
+                guard let xcframework = try? await context.globalProductPlan.planRequest.buildRequestContext.getCachedXCFramework(at: xcframeworkPath) else {
                     // Let the XCFrameworkTaskProducer log an errors here as this should only occur when an XCFramework is referenced on disk but is not actually present.
                     continue
                 }
@@ -1812,7 +1812,7 @@ package final class SourcesTaskProducer: FilesBasedBuildPhaseTaskProducerBase, F
                             var xcFramework: XCFramework? = nil
                             do {
                                 // We need to get the XCFramework from the library being copied.  This logic is the current way to do this.
-                                xcFramework = try XCFramework(path: xcframeworkSourcePath, fs: context.fs)
+                                xcFramework = try await context.globalProductPlan.planRequest.buildRequestContext.getCachedXCFramework(at: xcframeworkSourcePath)
                             } catch {
                                 context.error(error.localizedDescription)
                             }

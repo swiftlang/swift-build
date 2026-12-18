@@ -21,8 +21,11 @@ import Foundation
 public final class BuildRequestContext: Sendable {
     private let workspaceContext: WorkspaceContext
 
+    private let requestEvaluationScope: RequestEvaluationScope
+
     public init(workspaceContext: WorkspaceContext) {
         self.workspaceContext = workspaceContext
+        self.requestEvaluationScope = workspaceContext.requestEvaluator.makeScope()
     }
 
     private let filesSignatureCache = Registry<[Path], Lazy<FilesSignature>>()
@@ -138,10 +141,10 @@ public final class BuildRequestContext: Sendable {
         try workspaceContext.machOInfoCache.get(at: path, filesSignature: filesSignature(for: [path]))
     }
 
-    public func getCachedXCFramework(at path: Path) throws -> XCFramework {
+    public func getCachedXCFramework(at path: Path) async throws -> XCFramework {
         // XCFramework parsing only reads Info.plist; task construction separately tracks
         // the root for build-description invalidation.
-        try workspaceContext.xcframeworkCache.get(at: path, filesSignature: filesSignature(for: [path.join("Info.plist")]))
+        try await requestEvaluationScope.evaluate(XCFrameworkRequest(path: path))
     }
 
     public func getKnownTestingLibraryPathSuffixes() async -> [Path] {
