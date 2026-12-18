@@ -244,7 +244,7 @@ package final class TaskPlanningRatchetDelegate: MockTestTaskPlanningClientDeleg
 
     override package func executeExternalTool(commandLine: [String], workingDirectory: Path?, environment: [String: String]) async throws -> ExternalToolResult {
         if commandLine.first.map(Path.init)?.basename == "ratchet", Array(commandLine.dropFirst()) == ["version"] {
-            return .deferred
+            return .result(status: .exit(0), stdout: Data("ratchet-1.0".utf8), stderr: .init())
         }
         return try await super.executeExternalTool(commandLine: commandLine, workingDirectory: workingDirectory, environment: environment)
     }
