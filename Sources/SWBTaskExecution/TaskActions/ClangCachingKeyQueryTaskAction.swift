@@ -60,13 +60,7 @@ public final class ClangCachingKeyQueryTaskAction: TaskAction, BuildValueValidat
 
             let cachedComp: ClangCASCachedCompilation?
             do {
-                if key.casOptions.enableDetachedKeyQueries {
-                    cachedComp = try await casDBs.getCachedCompilation(cacheKey: key.cacheKey)
-                } else {
-                    // Sync call; key queries are expected to be local and fast (~2ms) and an await call here
-                    // just introduces artificial latency, making the execution duration 2.5x slower.
-                    cachedComp = try casDBs.getCachedCompilation(cacheKey: key.cacheKey, globally: true)
-                }
+                cachedComp = try await casDBs.getCachedCompilation(cacheKey: key.cacheKey)
             } catch {
                 guard !key.casOptions.enableStrictCASErrors else { throw error }
                 outputDelegate.warning(error.localizedDescription)
