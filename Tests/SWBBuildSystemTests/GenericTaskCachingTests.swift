@@ -643,4 +643,142 @@ fileprivate struct GenericTaskCachingTests: CoreBasedTests {
             }
         }
     }
+
+    private func realityAssetsTester(checkoutRoot: Path, extraSettings: [String: String] = [:], createAssets: (Path) throws -> Void) async throws -> BuildOperationTester {
+        let testProject = TestProject(
+            "aProject",
+            sourceRoot: checkoutRoot,
+            groupTree: TestGroup(
+                "SomeFiles",
+                children: [
+                    TestFile("Reality.rkassets"),
+                ]),
+            buildConfigurations: [
+                TestBuildConfiguration(
+                    "Debug",
+                    buildSettings: [
+                        "SDKROOT": "macosx",
+                        "CODE_SIGNING_ALLOWED": "NO",
+                        "GENERATE_INFOPLIST_FILE": "YES",
+                        "PRODUCT_NAME": "$(TARGET_NAME)",
+                        "VERSIONING_SYSTEM": "apple-generic",
+                        "DSTROOT": checkoutRoot.join("dstroot").str,
+                        "ENABLE_GENERIC_TASK_CACHING": "YES",
+                        "GENERIC_TASK_CACHE_ENABLE_DIAGNOSTIC_REMARKS": "YES",
+                    ].merging(extraSettings, uniquingKeysWith: { $1 })),
+            ],
+            targets: [
+                TestStandardTarget(
+                    "FrameworkTarget",
+                    type: .framework,
+                    buildPhases: [
+                        TestResourcesBuildPhase([
+                            TestBuildFile("Reality.rkassets"),
+                        ]),
+                    ]
+                ),
+            ])
+        let tester = try await BuildOperationTester(getCore(), testProject, simulated: false)
+        let sourceRoot = tester.workspace.projects[0].sourceRoot
+        try localFS.createDirectory(sourceRoot, recursive: true)
+        try createAssets(sourceRoot.join("Reality.rkassets"))
+        return tester
+    }
+
+    @Test(.requireSDKs(.macOS), .requireHostOS(.macOS))
+    func symlinksWithinTheInputAreCached() async throws {
+        try await withTemporaryDirectory { tmpDir in
+            let sandboxRoot = tmpDir.join("sandbox")
+            let parameters = BuildParameters(configuration: "Debug", overrides: ["CCHROOT": tmpDir.join("cchroot").str])
+
+            func makeTester(_ checkoutName: String, extraSettings: [String: String] = [:]) async throws -> BuildOperationTester {
+                try await realityAssetsTester(checkoutRoot: tmpDir.join(checkoutName), extraSettings: extraSettings) { assets in
+                    try localFS.createDirectory(assets.join("Inner/Nested"), recursive: true)
+                    try localFS.write(assets.join("Inner/inner.txt"), contents: "inner")
+                    try localFS.symlink(assets.join("relative.txt"), target: Path("Inner/inner.txt"))
+                    try localFS.symlink(assets.join("NestedLink"), target: Path("Inner/Nested"))
+                    try localFS.symlink(assets.join("through-link.txt"), target: Path("NestedLink/../../Inner/inner.txt"))
+                }
+            }
+
+            let firstTester = try await makeTester("checkout1", extraSettings: [
+                "GENERIC_TASK_CACHE_PRESERVE_SANDBOX_DIR": "YES",
+                "TEMP_SANDBOX_DIR": sandboxRoot.str,
+            ])
+            try await firstTester.checkBuild(parameters: parameters, runDestination: .macOS) { results in
+                results.checkRemark(.prefix("caching result"))
+                #expect(!results.checkRemark(.prefix("not caching task"), failIfNotFound: false))
+                results.checkNoErrors()
+            }
+
+            let sandboxes = try localFS.traverse(sandboxRoot) { $0.basename == "inputs" ? $0.dirname : nil }
+            try #require(sandboxes.count == 1)
+            let assets = sandboxes[0].join("inputs/0/Reality.rkassets")
+            #expect(try localFS.readlink(assets.join("relative.txt")) == Path("Inner/inner.txt"))
+            #expect(try localFS.readlink(assets.join("through-link.txt")) == Path("NestedLink/../../Inner/inner.txt"))
+            #expect(try localFS.read(assets.join("through-link.txt")) == "inner")
+
+            let secondTester = try await makeTester("checkout2")
+            try await secondTester.checkBuild(parameters: parameters, runDestination: .macOS) { results in
+                results.checkRemark(.prefix("replaying cache hit"))
+                #expect(!results.checkRemark(.prefix("caching result"), failIfNotFound: false))
+                results.checkNoErrors()
+            }
+        }
+    }
+
+    enum UncacheableSymlink: String, CaseIterable, CustomTestStringConvertible {
+        case absoluteWithinInput
+        case absoluteOutsideInput
+        case relativeOutsideInput
+        case parentDirectory
+        case symlinkedInput
+
+        var testDescription: String { rawValue }
+    }
+
+    @Test(.requireSDKs(.macOS), .requireHostOS(.macOS), arguments: UncacheableSymlink.allCases)
+    func symlinksResolvingOutsideTheInputRunUncached(_ kind: UncacheableSymlink) async throws {
+        try await withTemporaryDirectory { tmpDir in
+            let shared = tmpDir.join("checkout/Shared")
+            try localFS.createDirectory(shared, recursive: true)
+            try localFS.write(shared.join("data.txt"), contents: "shared")
+
+            let tester = try await realityAssetsTester(checkoutRoot: tmpDir.join("checkout")) { assets in
+                switch kind {
+                case .absoluteWithinInput:
+                    try localFS.createDirectory(assets)
+                    try localFS.write(assets.join("data.txt"), contents: "data")
+                    try localFS.symlink(assets.join("link.txt"), target: assets.join("data.txt"))
+                case .absoluteOutsideInput:
+                    try localFS.createDirectory(assets)
+                    try localFS.symlink(assets.join("data.txt"), target: shared.join("data.txt"))
+                case .relativeOutsideInput:
+                    try localFS.createDirectory(assets)
+                    try localFS.symlink(assets.join("data.txt"), target: Path("../Shared/data.txt"))
+                case .parentDirectory:
+                    try localFS.createDirectory(assets)
+                    try localFS.symlink(assets.join("parent"), target: Path(".."))
+                case .symlinkedInput:
+                    // realitytool checks the extension of the resolved input.
+                    try localFS.createDirectory(shared.join("Real.rkassets"))
+                    try localFS.symlink(assets, target: Path("Shared/Real.rkassets"))
+                }
+            }
+
+            var outputs: [Path] = []
+            try await tester.checkBuild(parameters: BuildParameters(configuration: "Debug", overrides: ["CCHROOT": tmpDir.join("cchroot").str]), runDestination: .macOS) { results in
+                outputs = results.getTasks(.matchRuleType("RealityAssetsCompile")).flatMap { $0.outputPaths }
+                results.checkRemark(.contains("not caching task: symlink"))
+                #expect(!results.checkRemark(.prefix("caching result"), failIfNotFound: false))
+                #expect(!results.checkRemark(.prefix("executing underlying task"), failIfNotFound: false))
+                results.checkNoErrors()
+            }
+
+            #expect(!outputs.isEmpty)
+            for output in outputs {
+                #expect(localFS.exists(output))
+            }
+        }
+    }
 }

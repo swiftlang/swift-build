@@ -103,7 +103,7 @@ public final class GenericCachingTaskAction: TaskAction {
         var cacheHitToVerify: (id: ToolchainDataID, value: CachedValue)? = nil
         do {
             inputIDs = try await task.inputPaths.concurrentMap(maximumParallelism: 10) {
-                try await CASFSNode.import(path: $0, fs: executionDelegate.fs, cas: cas)
+                try await CASFSNode.import(path: $0.withoutTrailingSlash(), fs: executionDelegate.fs, cas: cas)
             }
             cacheKey = CacheKey(arguments: layout.arguments, environmentBindings: task.environment, version: Self.version, inputIDs: inputIDs)
             keyObjectID = try await cacheKey.store(in: cas)
@@ -141,6 +141,13 @@ public final class GenericCachingTaskAction: TaskAction {
                     emitCacheDebuggingRemark("replaying cache hit: \(cacheHitID)")
                     outputDelegate.incrementTaskCounter(.cacheHits)
                     return .succeeded
+                }
+            }
+            for (input, inputID) in zip(task.inputPaths, inputIDs) {
+                if let escapingSymlink = try await CASFSNode.symlinksResolvingOutsideTree(inputID, cas: cas).first {
+                    let link = escapingSymlink.path.isEmpty ? input.withoutTrailingSlash() : input.withoutTrailingSlash().join(escapingSymlink.path)
+                    outputDelegate.remark("not caching task: symlink '\(link.str)' -> '\(escapingSymlink.destination.str)' does not resolve within the task input containing it")
+                    return await performUncached(task, dynamicExecutionDelegate: dynamicExecutionDelegate, clientDelegate: clientDelegate, outputDelegate: outputDelegate)
                 }
             }
         } catch {
@@ -271,6 +278,17 @@ public final class GenericCachingTaskAction: TaskAction {
         }
 
         return executionResult
+    }
+
+    private func performUncached(_ task: any ExecutableTask, dynamicExecutionDelegate: any DynamicTaskExecutionDelegate, clientDelegate: any TaskExecutionClientDelegate, outputDelegate: any TaskOutputDelegate) async -> CommandResult {
+        let processDelegate = TaskProcessDelegate(outputDelegate: outputDelegate)
+        do {
+            try await spawn(commandLine: task.commandLine.map(\.asString), environment: task.environment.bindingsDictionary, workingDirectory: task.workingDirectory, dynamicExecutionDelegate: dynamicExecutionDelegate, clientDelegate: clientDelegate, processDelegate: processDelegate)
+        } catch {
+            outputDelegate.error(error.localizedDescription)
+            return .failed
+        }
+        return processDelegate.commandResult ?? .failed
     }
 
     private static func removeExistingOutput(at path: Path, fs: any FSProxy) {
