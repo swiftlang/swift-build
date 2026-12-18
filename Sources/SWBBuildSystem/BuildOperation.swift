@@ -1416,11 +1416,8 @@ private final class InProcessTool:  SWBLLBuild.Tool {
 
     func createCommand(_ name: String) -> (any SWBLLBuild.ExternalCommand)? {
         // FIXME: Find a better way to maintain command associations.
-        guard let task = description.taskStore.task(for: TaskIdentifier(rawValue: name)) else {
+        guard let task = description.taskStore.task(for: TaskIdentifier(rawValue: name)), let sharedAction = task.action else {
             // This should never happen, unless perhaps the manifest and build description are out of sync.
-            return nil
-        }
-        guard let sharedAction = description.taskStore.taskAction(for: TaskIdentifier(rawValue: name)) else {
             return nil
         }
         // Task actions are memoized in the build description, which can be shared across
