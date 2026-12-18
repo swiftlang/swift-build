@@ -1338,6 +1338,45 @@ fileprivate enum TargetPlatformSpecializationMode {
         }
     }
 
+    @Test(.requireSDKs(.macOS, .iOS))
+    func aggregateTargetsAreTransparentToPlatformSpecializationOfTopLevelTarget() async throws {
+        let targets: [any TestTarget] = [
+            TestStandardTarget(
+                "BestFramework",
+                type: .framework,
+                buildConfigurations: [ TestBuildConfiguration("Debug", buildSettings: ["SDKROOT": "iphoneos"]) ],
+                dependencies: ["Aggregate"]
+            ),
+            TestAggregateTarget(
+                "Aggregate",
+                buildConfigurations: [ TestBuildConfiguration("Debug", buildSettings: ["SDKROOT": "macosx"]) ],
+                dependencies: ["PackageLibProduct"]
+            ),
+        ]
+
+        let (workspace, workspaceContext) = try await packageWorkspace(with: targets, linkage: .staticLibrary)
+        let buildRequestContext = BuildRequestContext(workspaceContext: workspaceContext)
+        let buildParameters = BuildParameters(action: .build, configuration: "Debug", activeRunDestination: .macOS)
+        let bestFramework = try #require(workspace.projects[0].targets.first { $0.name == "BestFramework" })
+        let buildRequest = BuildRequest(parameters: buildParameters, buildTargets: [BuildRequest.BuildTargetInfo(parameters: buildParameters, target: bestFramework)], continueBuildingAfterErrors: true, useParallelTargets: false, useImplicitDependencies: false, useDryRun: false)
+
+        for type in TargetGraphFactory.GraphType.allCases {
+            let delegate = TargetGraphDiagnosticsRecorder(workspace: workspace)
+            let buildGraph = await TargetGraphFactory(workspaceContext: workspaceContext, buildRequest: buildRequest, buildRequestContext: buildRequestContext, delegate: delegate).graph(type: type)
+            delegate.checkNoDiagnostics()
+
+            let frameworkConfiguredTarget = try #require(buildGraph.allTargets.first { $0.target.name == "BestFramework" })
+            let fwkSettings = buildRequestContext.getCachedSettings(frameworkConfiguredTarget.parameters, target: frameworkConfiguredTarget.target)
+            #expect(fwkSettings.platform?.name == "iphoneos")
+
+            let packageProducts = buildGraph.allTargets.filter { $0.target.name == "PackageLibProduct" }
+            #expect(packageProducts.count == 1)
+            let packageLibProductConfiguredTarget = try #require(packageProducts.first)
+            let pkgSettings = buildRequestContext.getCachedSettings(packageLibProductConfiguredTarget.parameters, target: packageLibProductConfiguredTarget.target)
+            #expect(pkgSettings.platform?.name == "iphoneos", "graph type: \(type)")
+        }
+    }
+
     // Check that we are always building package products for the same platform as the client.
     @Test(.requireSDKs(.macOS, .iOS, .tvOS, .watchOS))
     func platformSpecialization() async throws {
