@@ -24,6 +24,46 @@ import SWBTaskConstruction
 /// Tests of specific `clang` behavior we feel are worth testing (e.g., because they've regressed in the past, or
 @Suite
 fileprivate struct ClangTests: CoreBasedTests {
+    @Test(.requireSDKs(.host))
+    func clangIncludePathEnvironment() async throws {
+        let testProject = TestProject(
+            "aProject",
+            groupTree: TestGroup(
+                "SomeFiles",
+                children: [
+                    TestFile("C.c"),
+                    TestFile("Cxx.cpp"),
+                ]),
+            buildConfigurations: [
+                TestBuildConfiguration("Debug", buildSettings: ["PRODUCT_NAME": "$(TARGET_NAME)"]),
+            ],
+            targets: [
+                TestStandardTarget(
+                    "CommandLineToolTarget",
+                    type: .commandLineTool,
+                    buildPhases: [
+                        TestSourcesBuildPhase(["C.c", "Cxx.cpp"]),
+                    ]
+                ),
+            ])
+        let includePaths = [
+            "C_INCLUDE_PATH": "/include/c",
+            "CPLUS_INCLUDE_PATH": "/include/cxx",
+            "OBJC_INCLUDE_PATH": "/include/objc",
+            "CPATH": "/include/common",
+        ]
+        let tester = try await TaskConstructionTester(getCore(), testProject)
+
+        await tester.checkBuild(runDestination: .host, processEnvironment: includePaths) { results in
+            for source in ["C.c", "Cxx.cpp"] {
+                results.checkTask(.matchRuleType("CompileC"), .matchRuleItemBasename(source)) { task in
+                    task.checkEnvironment(includePaths.mapValues { .equal($0) })
+                }
+            }
+            results.checkNoDiagnostics()
+        }
+    }
+
     /// Test that values of `CLANG_CXX_LIBRARY` work as expected.  We no longer pass `-stdlib=libstdc++` as of Xcode 13.3. We would like to not pass `-stdlib=` at all and just rely on the compiler default, but a few issues prevent us from doing so at this time.
     ///
     /// - remark: See <rdar://83768231&86344993> for more details.

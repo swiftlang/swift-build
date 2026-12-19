@@ -611,6 +611,17 @@ public class ClangCompilerSpec : CompilerSpec, SpecIdentifierType, GCCCompatible
 
     private typealias ConstantFlags = DataCache.ConstantFlags
 
+    private func clangEnvironmentFromSpec(_ cbc: CommandBuildContext, _ delegate: any DiagnosticProducingDelegate, lookup: ((MacroDeclaration) -> MacroExpression?)? = nil) -> EnvironmentBindings {
+        var environment = Dictionary(Environment(environmentFromSpec(cbc, delegate, lookup: lookup)))
+        for key in ["C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "OBJC_INCLUDE_PATH", "CPATH"] {
+            let value = cbc.producer.processEnvironment[key] ?? cbc.scope.evaluate(cbc.scope.namespace.parseString("$(\(key))"))
+            if !value.isEmpty {
+                environment[key] = value
+            }
+        }
+        return EnvironmentBindings(environment)
+    }
+
     /// The class name under which we’re known in .xcspec files.
     public class var identifier: String {
         "com.apple.compilers.llvm.clang.1_0.compiler"
@@ -1338,7 +1349,7 @@ public class ClangCompilerSpec : CompilerSpec, SpecIdentifierType, GCCCompatible
             }
         }
 
-        let environmentBindings = EnvironmentBindings(environmentFromSpec(cbc, delegate))
+        let environmentBindings = clangEnvironmentFromSpec(cbc, delegate)
 
         // Create indexing payload only for the preferred arch. Invocations that don't emit an output file
         // argument (e.g. an SSAF source transformation) have no output path to index against.
@@ -1841,7 +1852,7 @@ public class ClangCompilerSpec : CompilerSpec, SpecIdentifierType, GCCCompatible
             additionalSignatureData += "|\(explicitModulesSignatureData)"
         }
 
-        let environmentBindings = EnvironmentBindings(environmentFromSpec(cbc, delegate))
+        let environmentBindings = clangEnvironmentFromSpec(cbc, delegate)
 
         // If explicit modules are enabled we need to create the scan task first
         let extraInputs: [Path]

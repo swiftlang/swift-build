@@ -41,6 +41,9 @@ package struct MockCommandProducer: CommandProducer, Sendable {
     package var hostOperatingSystem: OperatingSystem {
         core.hostOperatingSystem
     }
+    package var processEnvironment: [String: String] {
+        [:]
+    }
 
     package init(core: Core, productTypeIdentifier: String, platform platformName: String?, useStandardExecutableSearchPaths: Bool = false, toolchain: Toolchain? = nil, fs: any FSProxy = localFS) throws {
         self.core = core

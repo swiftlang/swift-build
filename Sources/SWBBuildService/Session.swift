@@ -17,11 +17,24 @@ public import SWBServiceCore
 package import SWBTaskExecution
 import SWBUtil
 import struct Foundation.UUID
+import Foundation
 import Synchronization
 
 enum SessionError: Error {
     case noSettings(String)
     case differentWorkspace(WorkspaceDiff)
+}
+
+func makeDefaultUserInfo() -> UserInfo {
+    let processInfo = ProcessInfo.processInfo
+    return UserInfo(
+        user: processInfo.shortUserName,
+        group: processInfo.shortGroupName,
+        uid: processInfo.effectiveUserID,
+        gid: processInfo.effectiveGroupID,
+        home: Path.homeDirectory,
+        environment: processInfo.cleanEnvironment
+    )
 }
 
 /// This class manages a unique session corresponding to a unique remote client session.
@@ -222,6 +235,7 @@ public final class Session {
             return
         }
         workspaceContext = WorkspaceContext(core: core, workspace: workspace, processExecutionCache: ProcessExecutionCache())
+        workspaceContext?.updateUserInfo(makeDefaultUserInfo())
     }
 
     /// Returns the workspace context in which to store new system info, user info, or user preferences from the client.
