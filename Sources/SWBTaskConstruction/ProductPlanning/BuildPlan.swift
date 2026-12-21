@@ -366,7 +366,13 @@ private final class ProductPlanResultContext: TaskValidationContext, CustomStrin
     }()
 
     fileprivate var outputNodes: [any PlannedNode] {
-        return allPlannedTasks.flatMap { $0.instance.outputs }
+        return allPlannedTasks.flatMap { taskRef -> [any PlannedNode] in
+            let task = taskRef.instance
+            if let criteria = task.validityCriteria, !criteria.isValid(task, self) {
+                return []
+            }
+            return task.outputs
+        }
     }
 
     init(for productPlan: ProductPlan) {

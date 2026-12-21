@@ -416,21 +416,32 @@ final class ModuleVerifierTaskProducer: PhasedTaskProducer, TaskProducer {
             rootDirectories.append(builtProductsDir)
         }
 
+        // There are a few symlinks that are important too.
+        // 1. The module verifier uses BUILT_PRODUCTS_DIR to find the framework instead of TARGET_BUILD_DIR
+        //    for consistency with how it sets up search paths to find other built frameworks
+        // 2. Clang only looks at the top level Headers/PrivateHeaders/Modules, which are symlinks
+        //    in a deep bundle.
+        let wrapperName = scope.evaluate(BuiltinMacros.WRAPPER_NAME)
+        var moduleAffectingSymlinks: Set<Path> = []
+        if builtProductsDir != targetBuildDir {
+            moduleAffectingSymlinks.insert(builtProductsDir.join(wrapperName))
+        }
+
         // If we have a deep bundle then we need to add the top level symlink path and the
         // Versions/Current symlink path.
         let symlinkPaths: [Path]
         if scope.evaluate(BuiltinMacros.SHALLOW_BUNDLE) {
             symlinkPaths = []
         } else {
-            let wrapperName = scope.evaluate(BuiltinMacros.WRAPPER_NAME)
             let versionsFolder = scope.evaluate(BuiltinMacros.VERSIONS_FOLDER_PATH)
             let currentVersion = versionsFolder.join(scope.evaluate(BuiltinMacros.CURRENT_VERSION), preserveRoot: true)
             symlinkPaths = [wrapperName, currentVersion]
+            moduleAffectingSymlinks.insert(targetBuildDir.join(currentVersion, preserveRoot: true).normalize())
         }
 
         // Now join the variations of the module affecting directories to the root paths.
-        var fileTypesForDirectories: [Path: [FileTypeSpec]] = [:]
-        func addPaths(for macro: PathMacroDeclaration, joinedTo rootPath: Path, fileTypes: [FileTypeSpec]) {
+        var fileTypesForDirectories: [Path: (fileTypes: [FileTypeSpec], includeExtensionless: Bool)] = [:]
+        func addPaths(for macro: PathMacroDeclaration, joinedTo rootPath: Path, fileTypes: (fileTypes: [FileTypeSpec], includeExtensionless: Bool)) {
             let macroPath = scope.evaluate(macro)
 
             // Add the real path.
@@ -448,12 +459,18 @@ final class ModuleVerifierTaskProducer: PhasedTaskProducer, TaskProducer {
 
         let specRegistry = context.workspaceContext.core.specRegistry
         let headerFileTypes = specRegistry.headerFileTypes
-        let moduleAffectingCombinations = [(BuiltinMacros.PUBLIC_HEADERS_FOLDER_PATH, headerFileTypes),
-                                           (BuiltinMacros.PRIVATE_HEADERS_FOLDER_PATH, headerFileTypes),
-                                           (BuiltinMacros.MODULES_FOLDER_PATH, [specRegistry.modulemapFileType])]
+        // Headers/PrivateHeaders might contain symlinks to subdirectories. Those will most likely show up as
+        // extension-less files, so consider any such files as module affecting.
+        let moduleAffectingCombinations = [(BuiltinMacros.PUBLIC_HEADERS_FOLDER_PATH, (headerFileTypes, true)),
+                                           (BuiltinMacros.PRIVATE_HEADERS_FOLDER_PATH, (headerFileTypes, true)),
+                                           (BuiltinMacros.MODULES_FOLDER_PATH, ([specRegistry.modulemapFileType], false))]
         for (macro, fileTypes) in moduleAffectingCombinations {
             for rootDirectory in rootDirectories {
                 addPaths(for: macro, joinedTo: rootDirectory, fileTypes: fileTypes)
+            }
+            if !symlinkPaths.isEmpty {
+                // Add the top level Headers/PrivateHeaders/Modules symlinks.
+                moduleAffectingSymlinks.insert(targetBuildDir.join(wrapperName, preserveRoot: true).join(scope.evaluate(macro).basename).normalize())
             }
         }
 
@@ -462,9 +479,15 @@ final class ModuleVerifierTaskProducer: PhasedTaskProducer, TaskProducer {
         var moduleAffectingFiles: [any PlannedNode] = []
         for outputNode in context.outputsOfMainTaskProducers {
             let path = outputNode.path
-            for (directory, fileTypes) in fileTypesForDirectories {
+            if moduleAffectingSymlinks.contains(path) {
+                moduleAffectingFiles.append(outputNode)
+                continue
+            }
+            for (directory, (fileTypes, includeExtensionless)) in fileTypesForDirectories {
                 if directory.isAncestorOrEqual(of: path) {
-                    if let fileType = context.lookupFileType(fileName: path.basename), fileType.conformsToAny(fileTypes) {
+                    if includeExtensionless && directory != path && path.fileExtension.isEmpty {
+                        moduleAffectingFiles.append(outputNode)
+                    } else if let fileType = context.lookupFileType(fileName: path.basename), fileType.conformsToAny(fileTypes) {
                         moduleAffectingFiles.append(outputNode)
                     }
                     continue
