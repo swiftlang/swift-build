@@ -47,12 +47,13 @@ public enum ResponseFiles: Sendable {
         for arg in args {
             if arg.first == "@" {
                 let responseFile = basePath.join(arg.dropFirst())
+                let normalizedResponseFile = responseFile.normalize()
                 // Guard against infinite parsing loop.
-                guard visitedResponseFiles.insert(responseFile.normalize()).inserted else {
+                guard visitedResponseFiles.insert(normalizedResponseFile).inserted else {
                     throw StubError.error("Attempted to recursively expand '\(responseFile.str)'")
                 }
                 defer {
-                    visitedResponseFiles.remove(responseFile)
+                    visitedResponseFiles.remove(normalizedResponseFile)
                 }
 
                 let contents = try fileSystem.read(responseFile).asString
