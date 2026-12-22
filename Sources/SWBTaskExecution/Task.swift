@@ -148,6 +148,9 @@ package final class Task: ExecutableTask, Serializable, Encodable {
     /// The task action for the task, if any.
     package let action: TaskAction?
 
+    /// `action`'s default signature for this task, computed when the build description is created.
+    package let precomputedSignature: ByteString?
+
     package let executionInputs: [ExecutionNode]?
 
     package var inputPaths: [Path] {
@@ -284,6 +287,7 @@ package final class Task: ExecutableTask, Serializable, Encodable {
         self.isDynamic = isDynamic
         self.alwaysExecuteTask = alwaysExecuteTask
         self.storage = .direct(.init(ruleInfo: ruleInfo, commandLine: commandLine, additionalSignatureData: additionalSignatureData, inputPaths: inputPaths, outputPaths: outputPaths, environment: environment.bindings))
+        self.precomputedSignature = nil
     }
 
     // MARK: Serialization
@@ -291,7 +295,7 @@ package final class Task: ExecutableTask, Serializable, Encodable {
     package func serialize<T: Serializer>(to serializer: T) {
         guard let delegate = serializer.delegate as? (any ConfiguredTargetSerializerDelegate) else { fatalError("delegate must be a ConfiguredTargetSerializerDelegate") }
 
-        serializer.beginAggregate(25)
+        serializer.beginAggregate(26)
 
         // For now we know that TaskTypeDescriptions are always a gate or a CommandLineToolSpecs, so we treat them as such for serialization and deserialization.
         //
@@ -391,11 +395,12 @@ package final class Task: ExecutableTask, Serializable, Encodable {
         serializer.serialize(priority)
         serializer.serialize(isDynamic)
         serializer.serialize(alwaysExecuteTask)
+        serializer.serialize(precomputedSignature)
         serializer.endAggregate()
     }
 
     package init(from deserializer: any Deserializer) throws {
-        try deserializer.beginAggregate(25)
+        try deserializer.beginAggregate(26)
         guard let delegate = deserializer.delegate as? (any TaskDeserializerDelegate) else { throw DeserializerError.invalidDelegate("delegate must be a TaskDeserializerDelegate") }
 
         if deserializer.deserializeNil() {
@@ -470,6 +475,7 @@ package final class Task: ExecutableTask, Serializable, Encodable {
         self.priority = try deserializer.deserialize()
         self.isDynamic = try deserializer.deserialize()
         self.alwaysExecuteTask = try deserializer.deserialize()
+        self.precomputedSignature = try deserializer.deserialize()
         self.storage = .interned(.init(byteStringArena: arenas.byteStrings, stringArena: arenas.strings, handles: .init(ruleInfo: ruleInfo, commandLine: commandLine, additionalSignatureData: additionalSignatureData, inputPathStrings: inputPaths, outputPathStrings: outputPaths, environmentBindings: environment)))
     }
 
@@ -568,7 +574,7 @@ package final class Task: ExecutableTask, Serializable, Encodable {
                      environmentBindings: environmentHandles)
     }
 
-    internal init(task: Task, internedStorageHandles: Task.Storage.InternedStorage.Handles, frozenByteStringArena: FrozenByteStringArena, frozenStringArena: FrozenStringArena) {
+    internal init(task: Task, internedStorageHandles: Task.Storage.InternedStorage.Handles, frozenByteStringArena: FrozenByteStringArena, frozenStringArena: FrozenStringArena, precomputedSignature: ByteString?) {
         self.type = task.type
         self.dependencyData = task.dependencyData
         self.payload = task.payload
@@ -591,6 +597,7 @@ package final class Task: ExecutableTask, Serializable, Encodable {
         self.showCommandLineInLog = task.showCommandLineInLog
         self.isDynamic = task.isDynamic
         self.alwaysExecuteTask = task.alwaysExecuteTask
+        self.precomputedSignature = precomputedSignature
     }
 }
 

@@ -36,6 +36,13 @@ import Foundation
 
     /// The final column number after parsing completes.
     let finalColumnNumber: Int
+
+    /// `table` bound to each SDK, shared by the settings that use this info.
+    private let sdkBoundTables = Registry<String, MacroValueAssignmentTable>()
+
+    func sdkBoundTable(for sdk: SDK) -> MacroValueAssignmentTable {
+        sdkBoundTables.getOrInsert(sdk.canonicalName) { table.bindingSDKConditions(sdk) }
+    }
 }
 
 @_spi(Testing) public enum MacroConfigLoadContext: Sendable {

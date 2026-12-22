@@ -67,6 +67,15 @@ open class TaskAction: PlannedTaskAction, PolymorphicSerializable
     /// This is checked to determine if the command needs to rebuild versus the last time it was run.
     open func getSignature(_ task: any ExecutableTask, executionDelegate: any TaskExecutionDelegate) -> ByteString
     {
+        if let signature = (task as? Task)?.precomputedSignature {
+            return signature
+        }
+        return defaultSignature(for: task)
+    }
+
+    /// The signature `getSignature` computes by default. It depends only on the task and this action's serialized state, so it is computed once when the build description is created.
+    package func defaultSignature(for task: any ExecutableTask) -> ByteString
+    {
         let md5 = InsecureHashContext()
         md5.add(bytes: serializedRepresentationSignature!)
         let commandLine = task.type.commandLineForSignature(for: task) ?? task.commandLine.map { $0.asByteString }
