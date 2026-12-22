@@ -267,4 +267,82 @@ import SWBProtocol
             #expect(!env.contains(setting), "The build setting '\(setting)' should not be exported into the shell environment.")
         }
     }
+
+    @Test(.requireHostOS(.macOS))
+    func excludedScriptEnvironmentSettingNames() async throws {
+        func computeEnvironments(_ buildSettings: [String: String]) async throws -> (shellScriptPhase: [String: String], externalTarget: [String: String]) {
+            let testWorkspace = try await TestWorkspace(
+                "Workspace",
+                projects: [TestProject(
+                    "aProject",
+                    groupTree: TestGroup("SomeFiles", children: [TestFile("main.swift")]),
+                    targets: [
+                        TestStandardTarget(
+                            "Target1",
+                            guid: nil,
+                            type: .application,
+                            buildConfigurations: [
+                                TestBuildConfiguration("Debug", buildSettings: [
+                                    "ARCHS": "arm64 x86_64",
+                                    "BUILD_VARIANTS": "normal",
+                                    "PRODUCT_NAME": "Target1",
+                                    "MY_CUSTOM_SETTING": "custom",
+                                ].merging(buildSettings, uniquingKeysWith: { $1 }))],
+                            buildPhases: [TestSourcesBuildPhase(["main.swift"])])
+                    ])
+                ]).load(getCore())
+            let context = try await contextForTestData(testWorkspace)
+            let buildRequestContext = BuildRequestContext(workspaceContext: context)
+            let testProject = context.workspace.projects[0]
+            let testTarget = testProject.targets[0]
+
+            let parameters = BuildParameters(action: .build, configuration: "Debug", overrides: [:])
+            let settings = Settings(workspaceContext: context, buildRequestContext: buildRequestContext, parameters: parameters, project: testProject, target: testTarget)
+
+            return (
+                SWBCore.computeScriptEnvironment(.shellScriptPhase, scope: settings.globalScope, settings: settings, workspaceContext: context, allDeploymentTargetMacroNames: []),
+                SWBCore.computeScriptEnvironment(.externalTarget, scope: settings.globalScope, settings: settings, workspaceContext: context, allDeploymentTargetMacroNames: [])
+            )
+        }
+
+        let affectedSettings = [
+            "SWIFT_RESPONSE_FILE_PATH_normal_arm64",
+            "SWIFT_RESPONSE_FILE_PATH_normal_x86_64",
+            "LINK_FILE_LIST_normal_arm64",
+            "LINK_FILE_LIST_normal_x86_64",
+            "MY_CUSTOM_SETTING",
+        ]
+        let unaffectedSettings = [
+            "LM_AUX_CONST_METADATA_LIST_PATH_normal_arm64",
+            "OBJECT_FILE_DIR_normal",
+            "PRODUCT_NAME",
+        ]
+
+        // Without the setting, everything is exported.
+        let defaultEnvironments = try await computeEnvironments([:])
+        for env in [defaultEnvironments.shellScriptPhase, defaultEnvironments.externalTarget] {
+            #expect(env["EXCLUDED_SCRIPT_ENVIRONMENT_SETTING_NAMES"] == nil)
+            for setting in affectedSettings + unaffectedSettings {
+                #expect(env[setting] != nil, "Expected '\(setting)' to be exported by default.")
+            }
+        }
+
+        let excludingEnvironments = try await computeEnvironments([
+            "EXCLUDED_SCRIPT_ENVIRONMENT_SETTING_NAMES": "SWIFT_RESPONSE_FILE_PATH_* LINK_FILE_LIST_* MY_CUSTOM_SETTING SRCROOT TARGET_BUILD_DIR",
+        ])
+        for env in [excludingEnvironments.shellScriptPhase, excludingEnvironments.externalTarget] {
+            for setting in affectedSettings {
+                #expect(env[setting] == nil, "Expected '\(setting)' to be excluded.")
+            }
+            for setting in unaffectedSettings {
+                #expect(env[setting] == defaultEnvironments.shellScriptPhase[setting], "Expected '\(setting)' to be unaffected.")
+            }
+
+            // Settings which are always provided to scripts can't be excluded.
+            #expect(env["SRCROOT"] != nil)
+            #expect(env["SRCROOT"] == defaultEnvironments.shellScriptPhase["SRCROOT"])
+            #expect(env["TARGET_BUILD_DIR"] != nil)
+            #expect(env["TARGET_BUILD_DIR"] == defaultEnvironments.shellScriptPhase["TARGET_BUILD_DIR"])
+        }
+    }
 }
