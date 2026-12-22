@@ -61,6 +61,16 @@ import SWBUtil
     }
 
     @Test
+    func stringListDiffsWithMaximumChangeCount() {
+        let original: [String] = ["a"]
+        let modified: [String] = ["a", "b", "c", "d"]
+        let diff = modified.difference(from: original)
+        #expect(diff.humanReadableDescription(maximumChangeCount: 2) == "inserted 'b', inserted 'c', and 1 more")
+        #expect(diff.humanReadableDescription(maximumChangeCount: 3) == "inserted 'b', inserted 'c', inserted 'd'")
+        #expect(diff.humanReadableDescription(maximumChangeCount: nil) == "inserted 'b', inserted 'c', inserted 'd'")
+    }
+
+    @Test
     func stringDiffs() {
         do {
             let original = "abc"
