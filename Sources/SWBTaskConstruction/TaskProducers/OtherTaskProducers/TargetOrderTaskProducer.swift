@@ -116,6 +116,10 @@ final class TargetOrderTaskProducer: StandardTaskProducer, TaskProducer {
 
     private let reportedMissingGateNodes = SWBMutex<Set<String>>([])
 
+    private let scansTargetDependenciesInParallel = SWBFeatureFlag.enableScanningTargetDependenciesInParallel.value
+
+    private var targetDependenciesGateTasks: [any PlannedTask] = []
+
     init(_ context: TargetTaskProducerContext, targetTaskInfo: TargetGateNodes) {
         self.targetGateNodes = targetTaskInfo
         self.targetContext = context
@@ -147,7 +151,7 @@ final class TargetOrderTaskProducer: StandardTaskProducer, TaskProducer {
             createStartImmediateTask(),
             targetContext.unsignedProductReadyTask,
             targetContext.willSignTask,
-        ] + targetContext.casSandboxDependenciesTasks + context.preparedForIndexModuleContentTasks + context.phaseEndTasks
+        ] + targetContext.casSandboxDependenciesTasks + context.preparedForIndexModuleContentTasks + context.phaseEndTasks + targetDependenciesGateTasks
     }
 
     /// Creates the target-begin task for the target, which all tasks in the target are ordered after.
@@ -205,6 +209,13 @@ final class TargetOrderTaskProducer: StandardTaskProducer, TaskProducer {
     /// - parameter output: The output node for the start task.
     private func createStartTask(_ inputLookup: (ConfiguredTarget, ConfiguredTarget) -> (any PlannedNode)?, output: any PlannedNode) -> any PlannedTask {
         var (inputs, resolvedTargetDependencies) = inputsForDependencies(inputLookup)
+
+        // Two or more other targets' gates go in a separate gate whose inputs are scanned in parallel, so those targets rebuild concurrently while the remaining inputs, such as xcframework copies, are still scanned after them.
+        if scansTargetDependenciesInParallel && inputs.count > 1 {
+            let dependenciesNode = context.createVirtualNode(output.name + "-dependencies")
+            targetDependenciesGateTasks.append(targetContext.createTargetDependenciesGateTask(inputs, output: dependenciesNode))
+            inputs = [dependenciesNode]
+        }
 
         if let node = staleFileRemovalNode {
             inputs.append(node)
