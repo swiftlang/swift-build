@@ -838,11 +838,14 @@ fileprivate struct ModuleVerifierTaskConstructionTests: CoreBasedTests {
                     ]
                     task.checkCommandLine(expectedCommandLine)
 
-                    // Make sure VerifyModule runs *after* we produce a module map, headers and copy them over.
+                    // Make sure VerifyModule runs *after* we produce a module map, headers, copy them over, and make top level symlinks.
                     results.checkTaskFollows(task, .matchRule(["WriteAuxiliaryFile", "\(SRCROOT)/build/aProject.build/Debug/Orange.build/Orange-diagnostic-filename-map.json"]))
                     results.checkTaskFollows(task, .matchRule(["WriteAuxiliaryFile", "\(SRCROOT)/build/aProject.build/Debug/Orange.build/module.modulemap"]))
                     results.checkTaskFollows(task, .matchRule(["CpHeader", "\(SRCROOT)/build/Debug/Orange.framework/Versions/A/Headers/Orange.h", "\(SRCROOT)/Sources/Orange.h"]))
                     results.checkTaskFollows(task, .matchRule(["Copy", "\(SRCROOT)/build/Debug/Orange.framework/Versions/A/Modules/module.modulemap", "\(SRCROOT)/build/aProject.build/Debug/Orange.build/module.modulemap"]))
+                    results.checkTaskFollows(task, .matchRule(["SymLink", "\(SRCROOT)/build/Debug/Orange.framework/Versions/Current", "A"]))
+                    results.checkTaskFollows(task, .matchRule(["SymLink", "\(SRCROOT)/build/Debug/Orange.framework/Headers", "Versions/Current/Headers"]))
+                    results.checkTaskFollows(task, .matchRule(["SymLink", "\(SRCROOT)/build/Debug/Orange.framework/Modules", "Versions/Current/Modules"]))
 
                     // Make sure there is no ordering relationship between the verifier and compile tasks
                     results.checkTasks(.matchTarget(target), .matchRuleType("CompileC")) { compileTasks in
@@ -1576,6 +1579,14 @@ extension ClangModuleVerifierTaskConstructionTestsProtocol {
                                 "$(TARGET_BUILD_DIR)/$(MODULES_FOLDER_PATH)/module.private.modulemap",
                             ]),
 
+                        // Outputs without a file type, such as a symlink that lets headers be imported as <OutputFiles/SubFolderSymlink/Header.h>, should run the verifier.
+                        TestShellScriptBuildPhase(
+                            name: "HeadersSymlink",
+                            originalObjectID: "HeadersSymlink",
+                            outputs: [
+                                "$(TARGET_BUILD_DIR)/$(PUBLIC_HEADERS_FOLDER_PATH)/SubFolderSymlink",
+                            ]),
+
                         TestSourcesBuildPhase([
                             "OutputFiles.m",
                         ]),
@@ -1649,6 +1660,7 @@ extension ClangModuleVerifierTaskConstructionTestsProtocol {
                     results.checkTaskFollows(task, .matchRule(["PhaseScriptExecution", "OutputToCurrentSymlink", "\(SRCROOT)/build/Project.build/Debug/OutputFiles.build/Script-OutputToCurrentSymlink.sh"]))
                     results.checkTaskFollows(task, .matchRule(["PhaseScriptExecution", "BuiltProducts", "\(SRCROOT)/build/Project.build/Debug/OutputFiles.build/Script-BuiltProducts.sh"]))
                     results.checkTaskFollows(task, .matchRule(["PhaseScriptExecution", "ModuleMap", "\(SRCROOT)/build/Project.build/Debug/OutputFiles.build/Script-ModuleMap.sh"]))
+                    results.checkTaskFollows(task, .matchRule(["PhaseScriptExecution", "HeadersSymlink", "\(SRCROOT)/build/Project.build/Debug/OutputFiles.build/Script-HeadersSymlink.sh"]))
                     results.checkTaskDoesNotFollow(task, .matchRule(["PhaseScriptExecution", "Resources", "\(SRCROOT)/build/Project.build/Debug/OutputFiles.build/Script-Resources.sh"]))
                     results.checkTaskDoesNotFollow(task, .matchRuleType("CompileC"))
 
@@ -1663,6 +1675,7 @@ extension ClangModuleVerifierTaskConstructionTestsProtocol {
                         .name("PrivateSubHeaderThree.h"),
                         .name("BuiltProductsHeader.h"),
                         .name("module.private.modulemap"),
+                        .name("SubFolderSymlink"),
                     ])
                     task.checkNoInputs(contain: [
                         .name("PublicHeader.defs"),
@@ -1685,6 +1698,8 @@ extension ClangModuleVerifierTaskConstructionTestsProtocol {
                     results.checkTaskFollows(task, .matchRule(["PhaseScriptExecution", "BuiltProducts", "\(SRCROOT)/build/Project.build/Debug/OutputFiles.build/Script-BuiltProducts.sh"]))
 
                     task.checkInputs(contain: [
+                        // The BUILT_PRODUCTS_DIR symlink to the framework in TARGET_BUILD_DIR is only created in deployment mode.
+                        .path("\(SRCROOT)/build/Debug/OutputFiles.framework"),
                         // The deployment-only header should show up when we're doing deployment.
                         .name("DeploymentOnlyHeader.h"),
                         // The built products header should still show up, even though the built products
