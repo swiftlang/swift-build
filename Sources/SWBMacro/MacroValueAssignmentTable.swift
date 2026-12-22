@@ -474,19 +474,40 @@ public struct MacroValueAssignmentLocation: Sendable, Equatable {
     }
 }
 
-package struct InternedMacroValueAssignmentLocation: Serializable, Sendable {
-    let pathRef: OrderedSet<Path>.Index
-    public let startLine: Int
-    public let endLine: Int
-    let startColumn: Int
-    let endColumn: Int
+/// Most assignments (spec defaults, PIF settings, overrides) have no location, so the location is stored behind a reference to keep `MacroValueAssignment` small.
+/// Nodes copied when tables are merged share the same instance.
+/// Line numbers and columns are clamped to UInt32. Values that large cannot occur in practice, and exceeding the range degrades silently and gracefully.
+package final class InternedMacroValueAssignmentLocation: Serializable, Sendable {
+    private let _pathRef: UInt32
+    private let _startLine: UInt32
+    private let _endLine: UInt32
+    private let _startColumn: UInt32
+    private let _endColumn: UInt32
+
+    var pathRef: OrderedSet<Path>.Index { Int(_pathRef) }
+    public var startLine: Int { Int(_startLine) }
+    public var endLine: Int { Int(_endLine) }
+    var startColumn: Int { Int(_startColumn) }
+    var endColumn: Int { Int(_endColumn) }
+
+    private static func clamp(_ value: Int) -> UInt32 {
+        return UInt32(clamping: value)
+    }
+
+    /// Only corrupted data would be outside of the clamp-range.
+    private static func checked(_ value: Int) throws -> UInt32 {
+        guard let narrowed = UInt32(exactly: value) else {
+            throw DeserializerError.unexpectedValue("macro assignment location value \(value) does not fit in a UInt32")
+        }
+        return narrowed
+    }
 
     package init(pathRef: OrderedSet<Path>.Index, startLine: Int, endLine: Int, startColumn: Int, endColumn: Int) {
-        self.pathRef = pathRef
-        self.startLine = startLine
-        self.endLine = endLine
-        self.startColumn = startColumn
-        self.endColumn = endColumn
+        self._pathRef = Self.clamp(pathRef)
+        self._startLine = Self.clamp(startLine)
+        self._endLine = Self.clamp(endLine)
+        self._startColumn = Self.clamp(startColumn)
+        self._endColumn = Self.clamp(endColumn)
     }
 
     public func serialize<T>(to serializer: T) where T : SWBUtil.Serializer {
@@ -501,11 +522,11 @@ package struct InternedMacroValueAssignmentLocation: Serializable, Sendable {
 
     public init(from deserializer: any SWBUtil.Deserializer) throws {
         try deserializer.beginAggregate(5)
-        self.pathRef = try deserializer.deserialize()
-        self.startLine = try deserializer.deserialize()
-        self.endLine = try deserializer.deserialize()
-        self.startColumn = try deserializer.deserialize()
-        self.endColumn = try deserializer.deserialize()
+        self._pathRef = try Self.checked(try deserializer.deserialize())
+        self._startLine = try Self.checked(try deserializer.deserialize())
+        self._endLine = try Self.checked(try deserializer.deserialize())
+        self._startColumn = try Self.checked(try deserializer.deserialize())
+        self._endColumn = try Self.checked(try deserializer.deserialize())
     }
 }
 
