@@ -3637,6 +3637,14 @@ For more information on mergeable libraries, see [Configuring your project to us
                 DefaultValue = NO;
             },
             {
+                Name = "EXCLUDED_SCRIPT_ENVIRONMENT_SETTING_NAMES";
+                Type = StringList;
+                DefaultValue = "";
+                Category = BuildOptions;
+                DisplayName = "Excluded Script Environment Setting Names";
+                Description = "A list of patterns (as defined by `fnmatch(3)`) specifying the names of build settings to exclude from the environment of Run Script build phases, shell script build rules, and external targets. This can be used to keep the environment under the system's argument size limit; for example, a value of `SWIFT_RESPONSE_FILE_PATH_* LINK_FILE_LIST_*` excludes the per-variant, per-architecture file list paths. Settings which are always provided to scripts, such as `SRCROOT`, `PATH`, and `SCRIPT_INPUT_FILE_*`, are not affected.";
+            },
+            {
                 Name = SWIFTC_PASS_SDKROOT;
                 Type = Boolean;
                 DefaultValue = YES;

@@ -86,8 +86,16 @@ public func computeScriptEnvironment(_ type: ScriptType, scope: MacroEvaluationS
     //
     // FIXME: An ER in Xcode is to find some way to supply conditional build settings. We could do that reasonably by mangling them into the old form for any name we identify as should-be-passed-in-environment.
 
+    // Some projects export enough settings to exceed the system's argument size limit (which also covers the environment), so allow them to opt out of exporting settings their scripts don't need.
+    let excludedSettingPatterns = scope.evaluate(BuiltinMacros.EXCLUDED_SCRIPT_ENVIRONMENT_SETTING_NAMES)
+    func isExcluded(_ macro: MacroDeclaration) -> Bool {
+        excludedSettingPatterns.contains { pattern in
+            (try? fnmatch(pattern: pattern, input: macro.name)) ?? false
+        }
+    }
+
     // Evaluate all of the variable names to export, and put the non-empty ones in the environment.
-    for macro in settings.exportedMacroNames {
+    for macro in settings.exportedMacroNames where !isExcluded(macro) {
         let value = scope.evaluateAsString(macro)
         if !value.isEmpty {
             result[macro.name] = value
@@ -99,7 +107,7 @@ public func computeScriptEnvironment(_ type: ScriptType, scope: MacroEvaluationS
         break
     case .shellScriptPhase:
         // Add the internal only settings, if appropriate.
-        for macro in settings.exportedNativeMacroNames {
+        for macro in settings.exportedNativeMacroNames where !isExcluded(macro) {
             let value = scope.evaluateAsString(macro)
             if !value.isEmpty {
                 result[macro.name] = value
