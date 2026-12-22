@@ -153,6 +153,52 @@ fileprivate struct LinkerTaskConstructionTests: CoreBasedTests {
         }
     }
 
+    @Test(.requireSDKs(.host), arguments: ["0", "1", "2", "3", "s", "z", "fast"])
+    func linkerDriverOptimizationLevel(optimizationLevel: String) async throws {
+        let testProject = try await TestProject(
+            "aProject",
+            groupTree: TestGroup(
+                "SomeFiles",
+                children: [
+                    TestFile("c.c"),
+                    TestFile("s.swift"),
+                ]),
+            buildConfigurations: [
+                TestBuildConfiguration("Debug", buildSettings: [
+                    "PRODUCT_NAME": "$(TARGET_NAME)",
+                    "SWIFT_EXEC": swiftCompilerPath.str,
+                    "SWIFT_VERSION": swiftVersion,
+                    "GCC_OPTIMIZATION_LEVEL": optimizationLevel,
+                ]),
+            ],
+            targets: [
+                TestStandardTarget(
+                    "Library",
+                    type: .dynamicLibrary,
+                    buildPhases: [
+                        TestSourcesBuildPhase(["c.c", "s.swift"]),
+                    ]
+                ),
+            ])
+        let core = try await getCore()
+        let tester = try TaskConstructionTester(core, testProject)
+        for linkerDriver in ["clang", "swiftc", "auto"] {
+            for (overrides, level) in [([:], optimizationLevel), (["LD_OPTIMIZATION_LEVEL": "1"], "1")] {
+                await tester.checkBuild(BuildParameters(configuration: "Debug", overrides: overrides.merging(["LINKER_DRIVER": linkerDriver]) { $1 }), runDestination: .host) { results in
+                    results.checkNoDiagnostics()
+                    results.checkTask(.matchRuleType("Ld")) { task in
+                        if linkerDriver == "clang" {
+                            task.checkCommandLineContains(["-O\(level)"])
+                        } else {
+                            task.checkCommandLineContainsUninterrupted(["-Xclang-linker", "-O\(level)"])
+                        }
+                        #expect(task.commandLineAsStrings.filter { $0.hasPrefix("-O") } == ["-O\(level)"])
+                    }
+                }
+            }
+        }
+    }
+
     @Test(.requireSDKs(.macOS))
     func stdlibRpathSuppression() async throws {
         let testProject = TestProject(

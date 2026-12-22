@@ -639,6 +639,7 @@ fileprivate struct AndroidBuildOperationTests: CoreBasedTests {
                         .and(.contains(Path("/toolchains/llvm/prebuilt/").str), .contains(Path("/lib/clang/").str)),
                         "-resource-dir",
                         .or(.contains("Android.sdk"), .contains(".artifactbundle")),
+                        "-Xclang-linker", "-Os",
                         .pathEqual(prefix: "-L", tmpDir.join("build/EagerLinkingTBDs/Debug-android-\(arch)")),
                         .pathEqual(prefix: "-L", tmpDir.join("build/Debug-android-\(arch)")),
                     ] + windowsArgs + [
@@ -665,6 +666,7 @@ fileprivate struct AndroidBuildOperationTests: CoreBasedTests {
                         .and(.contains(Path("/toolchains/llvm/prebuilt/").str), .contains(Path("/lib/clang/").str)),
                         "-resource-dir",
                         .or(.contains("Android.sdk"), .contains(".artifactbundle")),
+                        "-Xclang-linker", "-Os",
                         .pathEqual(prefix: "-L", tmpDir.join("build/EagerLinkingTBDs/Debug-android-\(arch)")),
                         .pathEqual(prefix: "-L", tmpDir.join("build/Debug-android-\(arch)")),
                     ] + windowsArgs + [
