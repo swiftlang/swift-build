@@ -41,11 +41,12 @@ fileprivate struct TaskEnvironmentSerializationTests: CoreBasedTests {
     }
 
     /// Builds a description from tasks with the given environments, and writes and reads back its task store.
-    private func roundTrip(_ environments: [(name: String, bindings: [(String, String)])], commandLine: [CommandLineArgument] = ["true"], inputs: [Path] = []) async throws -> Result {
+    private func roundTrip(_ environments: [(name: String, bindings: [(String, String)])], commandLine: [CommandLineArgument] = ["true"], inputs: [Path] = [], action: TaskAction? = nil) async throws -> Result {
         let core = try await getCore()
         let type = GateTask.type
         let tasks = environments.map { name, bindings -> ConstructedTask in
             var builder = PlannedTaskBuilder(type: type, ruleInfo: ["Foo", name], additionalSignatureData: "sig-\(name)", commandLine: commandLine, environment: EnvironmentBindings(bindings), inputs: inputs.map { MakePlannedPathNode($0) }, outputs: [MakePlannedPathNode(Path.root.join("tmp/\(name).out"))])
+            builder.action = action
             return ConstructedTask(&builder, execTask: Task(&builder))
         }
         let workspace = try TestWorkspace("empty", projects: []).load(core)
@@ -54,12 +55,12 @@ fileprivate struct TaskEnvironmentSerializationTests: CoreBasedTests {
         let taskActionRegistry = try await TaskActionRegistry(pluginManager: core.pluginManager)
         let write = { (store: FrozenTaskStore) -> [UInt8] in
             let serializer = MsgPackSerializer(delegate: BuildDescriptionSerializerDelegate(taskActionRegistry: taskActionRegistry))
-            serializer.serialize(store)
+            taskActionRegistry.withSerializationContext { serializer.serialize(store) }
             return serializer.byteString.bytes
         }
         let read = { (bytes: [UInt8]) throws -> FrozenTaskStore in
             let deserializerDelegate = BuildDescriptionDeserializerDelegate(workspace: workspace, platformRegistry: core.platformRegistry, sdkRegistry: core.sdkRegistry, specRegistry: core.specRegistry, taskActionRegistry: taskActionRegistry)
-            return try MsgPackDeserializer(ByteString(bytes), delegate: deserializerDelegate).deserialize()
+            return try taskActionRegistry.withSerializationContext { try MsgPackDeserializer(ByteString(bytes), delegate: deserializerDelegate).deserialize() }
         }
         let bytes = write(description.taskStore)
         return Result(original: description.taskStore, decoded: try read(bytes), byteCount: bytes.count, bytes: bytes, write: write, read: read)
@@ -74,6 +75,21 @@ fileprivate struct TaskEnvironmentSerializationTests: CoreBasedTests {
                 #expect(same(original.environment.bindings, decoded.environment.bindings), "environment of \(original.ruleInfo) changed", sourceLocation: sourceLocation)
             }
         }
+    }
+
+    @Test
+    func inProcessTaskSignatureIsStored() async throws {
+        let result = try await roundTrip([(name: "A", bindings: bindings(count: 3))], action: CreateBuildDirectoryTaskAction())
+        var checked = 0
+        result.original.forEachTask { original in
+            guard let action = original.action, let decoded = result.decoded.task(for: original.identifier) else { return }
+            let expected = action.defaultSignature(for: original)
+            #expect(original.precomputedSignature == expected)
+            #expect(decoded.precomputedSignature == expected)
+            #expect(decoded.action?.getSignature(decoded, executionDelegate: MockExecutionDelegate()) == expected)
+            checked += 1
+        }
+        #expect(checked == 1)
     }
 
     @Test
