@@ -40,7 +40,7 @@ package final class TaskStore {
         let frozenStringArena = stringArena.freeze()
         let frozenByteStringArena = byteStringArena.freeze()
         let internedTasks = self.tasks.mapValues { taskAndStorage in
-            Task(task: taskAndStorage.0, internedStorageHandles: taskAndStorage.1, frozenByteStringArena: frozenByteStringArena, frozenStringArena: frozenStringArena)
+            Task(task: taskAndStorage.0, internedStorageHandles: taskAndStorage.1, frozenByteStringArena: frozenByteStringArena, frozenStringArena: frozenStringArena, precomputedSignature: taskAndStorage.0.action?.defaultSignature(for: taskAndStorage.0))
         }
         return FrozenTaskStore(tasks: internedTasks, stringArena: frozenStringArena, byteStringArena: frozenByteStringArena)
     }
