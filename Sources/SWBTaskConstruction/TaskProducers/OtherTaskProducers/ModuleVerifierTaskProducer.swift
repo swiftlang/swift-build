@@ -50,7 +50,7 @@ final class ModuleVerifierTaskProducer: PhasedTaskProducer, TaskProducer {
             // system only supports files, so collect all of the files that will be output to Headers/Modules/
             // PrivateHeaders. The output files are needed rather than the source files so that the module
             // verifier task waits for the output files to be produced.
-            var orderingInputs = self.collectModuleAffectingFiles()
+            var orderingInputs = self.collectFilesRequiredForModuleVerification()
 
             // The shell script virtual outputs represent Run Script build phases that don't have output files.
             // Those might affect the module, so the module verifier task needs to wait for them to run.
@@ -385,8 +385,8 @@ final class ModuleVerifierTaskProducer: PhasedTaskProducer, TaskProducer {
         }
     }
 
-    private func collectModuleAffectingFiles() -> [any PlannedNode] {
-        // Most tasks output their module affecting files into $(PUBLIC_HEADERS_FOLDER_PATH)/
+    private func collectFilesRequiredForModuleVerification() -> [any PlannedNode] {
+        // Most tasks output the files required for module verification into $(PUBLIC_HEADERS_FOLDER_PATH)/
         // $(PRIVATE_HEADERS_FOLDER_PATH)/$(MODULES_FOLDER_PATH in $(TARGET_BUILD_DIR). However
         // it can get a little more complicated with Copy File and Run Script build phases.
         // The typical way Copy File build phases affect modules is when they copy headers into
@@ -422,9 +422,9 @@ final class ModuleVerifierTaskProducer: PhasedTaskProducer, TaskProducer {
         // 2. Clang only looks at the top level Headers/PrivateHeaders/Modules, which are symlinks
         //    in a deep bundle.
         let wrapperName = scope.evaluate(BuiltinMacros.WRAPPER_NAME)
-        var moduleAffectingSymlinks: Set<Path> = []
+        var symlinksRequiredForModuleVerification: Set<Path> = []
         if builtProductsDir != targetBuildDir {
-            moduleAffectingSymlinks.insert(builtProductsDir.join(wrapperName))
+            symlinksRequiredForModuleVerification.insert(builtProductsDir.join(wrapperName))
         }
 
         // If we have a deep bundle then we need to add the top level symlink path and the
@@ -436,23 +436,24 @@ final class ModuleVerifierTaskProducer: PhasedTaskProducer, TaskProducer {
             let versionsFolder = scope.evaluate(BuiltinMacros.VERSIONS_FOLDER_PATH)
             let currentVersion = versionsFolder.join(scope.evaluate(BuiltinMacros.CURRENT_VERSION), preserveRoot: true)
             symlinkPaths = [wrapperName, currentVersion]
-            moduleAffectingSymlinks.insert(targetBuildDir.join(currentVersion, preserveRoot: true).normalize())
+            symlinksRequiredForModuleVerification.insert(targetBuildDir.join(currentVersion, preserveRoot: true).normalize())
         }
 
-        // Now join the variations of the module affecting directories to the root paths.
+        // Now join the variations of the directories required for module verification to the root paths.
         var fileTypesForDirectories: [Path: (fileTypes: [FileTypeSpec], includeExtensionless: Bool)] = [:]
-        func addPaths(for macro: PathMacroDeclaration, joinedTo rootPath: Path, fileTypes: (fileTypes: [FileTypeSpec], includeExtensionless: Bool)) {
+        func addPaths(for macro: PathMacroDeclaration, joinedTo rootPath: Path, fileTypes: [FileTypeSpec], includeExtensionless: Bool) {
             let macroPath = scope.evaluate(macro)
+            let directoryFileTypes = (fileTypes: fileTypes, includeExtensionless: includeExtensionless)
 
             // Add the real path.
-            fileTypesForDirectories[rootPath.join(macroPath, preserveRoot: true)] = fileTypes
+            fileTypesForDirectories[rootPath.join(macroPath, preserveRoot: true)] = directoryFileTypes
 
             // And the symlink paths.
             if !symlinkPaths.isEmpty {
                 let macroPathBasename = macroPath.basename
                 for symlinkPath in symlinkPaths {
                     let directory = rootPath.join(symlinkPath, preserveRoot: true).join(macroPathBasename)
-                    fileTypesForDirectories[directory] = fileTypes
+                    fileTypesForDirectories[directory] = directoryFileTypes
                 }
             }
         }
@@ -460,41 +461,43 @@ final class ModuleVerifierTaskProducer: PhasedTaskProducer, TaskProducer {
         let specRegistry = context.workspaceContext.core.specRegistry
         let headerFileTypes = specRegistry.headerFileTypes
         // Headers/PrivateHeaders might contain symlinks to subdirectories. Those will most likely show up as
-        // extension-less files, so consider any such files as module affecting.
-        let moduleAffectingCombinations = [(BuiltinMacros.PUBLIC_HEADERS_FOLDER_PATH, (headerFileTypes, true)),
-                                           (BuiltinMacros.PRIVATE_HEADERS_FOLDER_PATH, (headerFileTypes, true)),
-                                           (BuiltinMacros.MODULES_FOLDER_PATH, ([specRegistry.modulemapFileType], false))]
-        for (macro, fileTypes) in moduleAffectingCombinations {
+        // extension-less files, so consider any such files as required for module verification.
+        let fileTypesInDirectoriesRequiredForModuleVerification: [(directoryMacro: PathMacroDeclaration, fileTypes: [FileTypeSpec], includeExtensionless: Bool)] = [
+            (directoryMacro: BuiltinMacros.PUBLIC_HEADERS_FOLDER_PATH, fileTypes: headerFileTypes, includeExtensionless: true),
+            (directoryMacro: BuiltinMacros.PRIVATE_HEADERS_FOLDER_PATH, fileTypes: headerFileTypes, includeExtensionless: true),
+            (directoryMacro: BuiltinMacros.MODULES_FOLDER_PATH, fileTypes: [specRegistry.modulemapFileType], includeExtensionless: false),
+        ]
+        for (directoryMacro, fileTypes, includeExtensionless) in fileTypesInDirectoriesRequiredForModuleVerification {
             for rootDirectory in rootDirectories {
-                addPaths(for: macro, joinedTo: rootDirectory, fileTypes: fileTypes)
+                addPaths(for: directoryMacro, joinedTo: rootDirectory, fileTypes: fileTypes, includeExtensionless: includeExtensionless)
             }
             if !symlinkPaths.isEmpty {
                 // Add the top level Headers/PrivateHeaders/Modules symlinks.
-                moduleAffectingSymlinks.insert(targetBuildDir.join(wrapperName, preserveRoot: true).join(scope.evaluate(macro).basename).normalize())
+                symlinksRequiredForModuleVerification.insert(targetBuildDir.join(wrapperName, preserveRoot: true).join(scope.evaluate(directoryMacro).basename).normalize())
             }
         }
 
-        // Now we have the complete set of directory paths that can affect the module. Use it
-        // to filter the module affecting files in the output context.
-        var moduleAffectingFiles: [any PlannedNode] = []
+        // Now we have the complete set of directory paths that are required for module verification.
+        // Use it to filter the files required for module verification in the output context.
+        var filesRequiredForModuleVerification: [any PlannedNode] = []
         for outputNode in context.outputsOfMainTaskProducers {
             let path = outputNode.path
-            if moduleAffectingSymlinks.contains(path) {
-                moduleAffectingFiles.append(outputNode)
+            if symlinksRequiredForModuleVerification.contains(path) {
+                filesRequiredForModuleVerification.append(outputNode)
                 continue
             }
             for (directory, (fileTypes, includeExtensionless)) in fileTypesForDirectories {
                 if directory.isAncestorOrEqual(of: path) {
                     if includeExtensionless && directory != path && path.fileExtension.isEmpty {
-                        moduleAffectingFiles.append(outputNode)
+                        filesRequiredForModuleVerification.append(outputNode)
                     } else if let fileType = context.lookupFileType(fileName: path.basename), fileType.conformsToAny(fileTypes) {
-                        moduleAffectingFiles.append(outputNode)
+                        filesRequiredForModuleVerification.append(outputNode)
                     }
                     continue
                 }
             }
         }
-        return moduleAffectingFiles
+        return filesRequiredForModuleVerification
     }
 }
 
