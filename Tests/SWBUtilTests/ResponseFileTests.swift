@@ -73,6 +73,52 @@ import SWBUtil
         }
     }
 
+    @Test(arguments: ResponseFileFormat.allCases)
+    func responseFileExpansionReusesNormalizedPaths(format: ResponseFileFormat) throws {
+        try withTemporaryDirectory { tmpDir in
+            try localFS.createDirectory(tmpDir.join("sub"))
+            try localFS.write(tmpDir.join("a.resp"), contents: ByteString(encodingAsUTF8: ResponseFiles.responseFileContents(args: ["-foo", "-bar"], format: format)))
+
+            for arguments in [
+                ["@./a.resp", "@a.resp"],
+                ["@sub/../a.resp", "@a.resp"],
+                ["@./a.resp", "@./a.resp"],
+                ["@a.resp", "@./a.resp", "@a.resp"],
+            ] {
+                let expanded = try ResponseFiles.expandResponseFiles(arguments, fileSystem: localFS, relativeTo: tmpDir, format: format)
+                #expect(expanded == arguments.flatMap { _ in ["-foo", "-bar"] })
+            }
+        }
+    }
+
+    @Test(arguments: ResponseFileFormat.allCases)
+    func responseFileExpansionReusesNestedNormalizedPaths(format: ResponseFileFormat) throws {
+        try withTemporaryDirectory { tmpDir in
+            for (name, arguments) in [
+                ("a.resp", ["-a", "@./shared.resp"]),
+                ("b.resp", ["-b", "@shared.resp"]),
+                ("shared.resp", ["-shared"]),
+            ] {
+                try localFS.write(tmpDir.join(name), contents: ByteString(encodingAsUTF8: ResponseFiles.responseFileContents(args: arguments, format: format)))
+            }
+
+            let expanded = try ResponseFiles.expandResponseFiles(["@a.resp", "@b.resp"], fileSystem: localFS, relativeTo: tmpDir, format: format)
+            #expect(expanded == ["-a", "-shared", "-b", "-shared"])
+        }
+    }
+
+    @Test(arguments: ResponseFileFormat.allCases)
+    func responseFileExpansionRejectsNormalizedCycles(format: ResponseFileFormat) throws {
+        try withTemporaryDirectory { tmpDir in
+            try localFS.write(tmpDir.join("a.resp"), contents: ByteString(encodingAsUTF8: ResponseFiles.responseFileContents(args: ["@./b.resp"], format: format)))
+            try localFS.write(tmpDir.join("b.resp"), contents: ByteString(encodingAsUTF8: ResponseFiles.responseFileContents(args: ["@./a.resp"], format: format)))
+
+            #expect(throws: StubError.error("Attempted to recursively expand '\(tmpDir.join("./a.resp").str)'")) {
+                try ResponseFiles.expandResponseFiles(["@a.resp"], fileSystem: localFS, relativeTo: tmpDir, format: format)
+            }
+        }
+    }
+
     private func assertRoundTrip(args: [String], format: ResponseFileFormat, sourceLocation: SourceLocation = #_sourceLocation) throws {
         let actualContents = ResponseFiles.responseFileContents(args: args, format: format)
 
