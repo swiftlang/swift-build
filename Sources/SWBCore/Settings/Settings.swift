@@ -3169,6 +3169,11 @@ private class SettingsBuilder: ProjectMatchLookup, TripleLookup {
     ///
     /// - remark: This is to handle fallback setting conditions <rdar://problem/33851392>, and is not intended to be used for any other purpose. Normal build setting conditions should be handled either by binding them in `SettingsBuilder.createScope()` (if they apply to any scope created from the `Settings` object), or by creating a subscope from an existing scope.
     func bindConditionParameters(_ table: MacroValueAssignmentTable, _ sdk: SDK, forceAllowPlatformFilterCondition: Bool = false) {
+        bindConditionParameters(sdkConditionalizedTable: table.bindingSDKConditions(sdk), sdk, forceAllowPlatformFilterCondition: forceAllowPlatformFilterCondition)
+    }
+
+    /// Like the above, for a table already bound to `sdk`.
+    func bindConditionParameters(sdkConditionalizedTable: MacroValueAssignmentTable, _ sdk: SDK, forceAllowPlatformFilterCondition: Bool = false) {
         struct PlatformFilterConditionParameterCondition: MacroValueAssignmentTable.CustomConditionParameterCondition {
             let filter: PlatformFilter
 
@@ -3176,8 +3181,6 @@ private class SettingsBuilder: ProjectMatchLookup, TripleLookup {
                 filter.matches(PlatformFilter.fromBuildConditionParameterString(condition.valuePattern))
             }
         }
-
-        let sdkConditionalizedTable = table.bindConditionParameter(BuiltinMacros.sdkCondition, sdk.settingConditionValues)
 
         if allowPlatformFilterCondition || forceAllowPlatformFilterCondition, let filter = PlatformFilter(createScope(sdkToUse: sdk)) {
             push(sdkConditionalizedTable.bindConditionParameter(BuiltinMacros.platformCondition, PlatformFilterConditionParameterCondition(filter: filter)), .exported)
@@ -3217,7 +3220,7 @@ private class SettingsBuilder: ProjectMatchLookup, TripleLookup {
             // Load and push a settings table from the file.
             let info = buildRequestContext.getCachedMacroConfigFile(path, project: project, context: .baseConfiguration)
             if let sdk = sdk, settingsContext.purpose.bindToSDK {
-                bindConditionParameters(info.table, sdk)
+                bindConditionParameters(sdkConditionalizedTable: info.sdkBoundTable(for: sdk), sdk)
             }
             else {
                 // No bound SDK, so push the project's build settings unmodified.
@@ -3461,7 +3464,7 @@ private class SettingsBuilder: ProjectMatchLookup, TripleLookup {
             // Load and push a settings table from the file.
             let info = buildRequestContext.getCachedMacroConfigFile(path, project: project, context: .baseConfiguration)
             if let sdk = sdk, settingsContext.purpose.bindToSDK {
-                bindConditionParameters(info.table, sdk)
+                bindConditionParameters(sdkConditionalizedTable: info.sdkBoundTable(for: sdk), sdk)
             }
             else {
                 // No bound SDK, so push the target xcconfig's build settings unmodified.
@@ -6344,5 +6347,12 @@ extension MacroEvaluationScope {
         case (false, false):
             return nil
         }
+    }
+}
+
+extension MacroValueAssignmentTable {
+    /// Binds SDK-conditional settings to `sdk`, taking into account the fallback condition values <rdar://problem/33851392>.
+    func bindingSDKConditions(_ sdk: SDK) -> MacroValueAssignmentTable {
+        bindConditionParameter(BuiltinMacros.sdkCondition, sdk.settingConditionValues)
     }
 }

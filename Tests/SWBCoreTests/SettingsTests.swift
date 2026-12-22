@@ -836,6 +836,30 @@ import SWBTestSupport
                        expectedExcludedFileNames: [Path.root.join("tmp/Workspace/aProject/AppTarget/Preview Resources/*").str])
     }
 
+    @Test(.requireSDKs(.macOS))
+    func projectXcconfigBoundToSDKOnce() async throws {
+        let files: [Path: String] = [
+            .root.join("tmp/Workspace/aProject/Test.xcconfig"): "XCCONFIG_SDK_SETTING[sdk=macosx*] = mac\nXCCONFIG_SDK_SETTING[sdk=iphoneos*] = ios\n"
+        ]
+        let testWorkspace = try await TestWorkspace("Workspace",
+                                                    projects: [
+                                                        TestProject("aProject",
+                                                                    groupTree: TestGroup("SomeFiles", children: [TestFile("Test.xcconfig")]),
+                                                                    buildConfigurations: [TestBuildConfiguration("Debug", baseConfig: "Test.xcconfig", buildSettings: ["SDKROOT": "macosx"])],
+                                                                    targets: ["A", "B"].map { TestAggregateTarget($0, buildConfigurations: [TestBuildConfiguration("Debug", buildSettings: [:])]) })]).load(getCore())
+        let context = try await contextForTestData(testWorkspace, files: files)
+        let buildRequestContext = BuildRequestContext(workspaceContext: context)
+        let testProject = context.workspace.projects[0]
+        let parameters = BuildParameters(action: .build, configuration: "Debug")
+        let settings = testProject.targets.map { Settings(workspaceContext: context, buildRequestContext: buildRequestContext, parameters: parameters, project: testProject, target: $0) }
+        #expect(settings.allSatisfy { $0.errors.isEmpty })
+        let macro = try #require(context.workspace.userNamespace.lookupMacroDeclaration("XCCONFIG_SDK_SETTING"))
+        let assignments = try settings.map { try #require($0.tableForTesting.lookupMacro(macro)) }
+        #expect(assignments.map { $0.expression.stringRep } == ["mac", "mac"])
+        #expect(assignments.allSatisfy { $0.conditions == nil && $0.next == nil })
+        #expect(assignments[0] === assignments[1])
+    }
+
     @Test
     func arenaSettings() async throws {
         let testWorkspace = try await TestWorkspace("Workspace",
