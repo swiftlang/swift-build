@@ -29,10 +29,6 @@ extension CommandBuildContext {
                 break
             }
 
-            for tmpdir in ["TMP", "TEMP", "TMPDIR"] as [EnvironmentKey] {
-                env[tmpdir] = scope.evaluate(BuiltinMacros.OBJROOT).str
-            }
-
             #if os(Windows)
             do {
                 // Necessary for temporary directory creation functions to work in subprocesses, among other things
@@ -41,6 +37,12 @@ extension CommandBuildContext {
                 assertionFailure("GetWindowsDirectoryW should not fail")
             }
             #endif
+        }
+
+        // Tools run without the caller's environment, so give them a temporary directory inside the build directory
+        // rather than leaving each one to fall back to the host's default.
+        for tmpdir in ["TMP", "TEMP", "TMPDIR"] as [EnvironmentKey] {
+            env[tmpdir] = scope.evaluate(BuiltinMacros.OBJROOT).str
         }
         return env
     }
