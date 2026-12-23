@@ -187,6 +187,82 @@ public struct CASFSNode<CAS: CASProtocol>: Sendable {
         return try await cas.store(object: .init(data: dataSerializer.byteString, refs: refs))
     }
 
+    public struct EscapingSymlink: Sendable, Equatable {
+        public let path: Path
+        public let destination: Path
+    }
+
+    /// Finds the symlinks in the tree rooted at `id` whose destinations do not resolve to a location within the tree.
+    public static func symlinksResolvingOutsideTree(_ id: CAS.DataID, cas: CAS) async throws -> [EscapingSymlink] {
+        let root = try await CASFSNode.load(id: id, cas: cas)
+        let nodes = Dictionary([([], root)] + (try await descendants(of: root, at: [], cas: cas)), uniquingKeysWith: { first, _ in first })
+        let links = nodes.compactMap { components, node -> (components: [String], destination: Path)? in
+            guard case .symlink(let symlink) = node.content else {
+                return nil
+            }
+            return (components, symlink.destination)
+        }.sorted { $0.components.lexicographicallyPrecedes($1.components) }
+        return links.compactMap { link in
+            if !link.components.isEmpty, resolvesWithinTree(link.destination, from: Array(link.components.dropLast()), nodes: nodes) {
+                return nil
+            }
+            return EscapingSymlink(path: Path(link.components.joined(separator: Path.pathSeparatorString)), destination: link.destination)
+        }
+    }
+
+    private static func descendants(of node: CASFSNode, at components: [String], cas: CAS) async throws -> [([String], CASFSNode)] {
+        guard case .directory(let directory) = node.content else {
+            return []
+        }
+        return try await directory.entries.concurrentMap(maximumParallelism: 10) { entry in
+            let child = try await CASFSNode.load(id: entry, cas: cas)
+            let childComponents = components + [child.name]
+            return [(childComponents, child)] + (try await descendants(of: child, at: childComponents, cas: cas))
+        }.flatMap { $0 }
+    }
+
+    private static func resolvesWithinTree(_ destination: Path, from directory: [String], nodes: [[String]: CASFSNode]) -> Bool {
+        func components(of path: Path) -> ArraySlice<String> {
+            ArraySlice(path.str.split(separator: Path.pathSeparator).map(String.init))
+        }
+        guard !destination.isAbsolute else {
+            return false
+        }
+        var current = directory
+        var pending = components(of: destination)
+        var hops = 0
+        while let component = pending.popFirst() {
+            switch component {
+            case ".":
+                continue
+            case "..":
+                guard !current.isEmpty else {
+                    return false
+                }
+                current.removeLast()
+            default:
+                let candidate = current + [component]
+                switch nodes[candidate]?.content {
+                case .symlink(let symlink):
+                    hops += 1
+                    guard hops <= 32 else {
+                        // This is probably a symlink loop.
+                        return true
+                    }
+                    guard !symlink.destination.isAbsolute else {
+                        return false
+                    }
+                    pending = components(of: symlink.destination) + pending
+                case .directory, .file:
+                    current = candidate
+                case nil:
+                    return true
+                }
+            }
+        }
+        return true
+    }
+
     public static func differences(between lhs: CAS.DataID, and rhs: CAS.DataID, cas: CAS) async throws -> [Path] {
         try await differences(between: lhs, and: rhs, relativePath: Path(""), cas: cas)
     }
