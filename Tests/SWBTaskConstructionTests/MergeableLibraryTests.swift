@@ -2,7 +2,7 @@
 //
 // This source file is part of the Swift open source project
 //
-// Copyright (c) 2025 Apple Inc. and the Swift project authors
+// Copyright (c) 2025-2026 Apple Inc. and the Swift project authors
 // Licensed under Apache License v2.0 with Runtime Library Exception
 //
 // See http://swift.org/LICENSE.txt for license information
@@ -2993,6 +2993,254 @@ fileprivate struct MergeableLibraryTests: CoreBasedTests {
                     // There shouldn't be any diagnostics.
                     results.checkNoDiagnostics()
                 }
+            }
+        }
+    }
+
+    /// Test that setting `MERGEABLE_LIBRARY = YES` on a target which is not building a dynamic library emits an error, and that a merged binary which manually links such a target does not try to merge it.
+    @Test(.requireSDKs(.iOS))
+    func mergeableLibraryWhichIsNotADynamicLibrary() async throws {
+        let testProject = try await TestProject(
+            "aProject",
+            groupTree: TestGroup(
+                "SomeFiles",
+                children: [
+                    TestFile("Application.swift"),
+                    TestFile("ClassOne.swift"),
+                ]),
+            buildConfigurations: [
+                TestBuildConfiguration(
+                    "Config",
+                    buildSettings: [
+                        "AD_HOC_CODE_SIGNING_ALLOWED": "YES",
+                        "CODE_SIGN_IDENTITY": "-",
+                        "GENERATE_INFOPLIST_FILE": "YES",
+                        "LIBTOOL": libtoolPath.str,
+                        "PRODUCT_NAME": "$(TARGET_NAME)",
+                        "SDKROOT": "iphoneos",
+                        "SWIFT_INSTALL_OBJC_HEADER": "NO",
+                        "SWIFT_EXEC": swiftCompilerPath.str,
+                        "SWIFT_VERSION": swiftVersion,
+                        "TAPI_EXEC": tapiToolPath.str,
+                    ]),
+            ],
+            targets: [
+                TestStandardTarget(
+                    "AppTarget",
+                    type: .application,
+                    buildConfigurations: [
+                        TestBuildConfiguration("Config", buildSettings: [
+                            "MERGED_BINARY_TYPE": "manual",
+                        ]),
+                    ],
+                    buildPhases: [
+                        TestSourcesBuildPhase([
+                            "Application.swift",
+                        ]),
+                        TestFrameworksBuildPhase([
+                            "StaticFwkTarget.framework",
+                        ]),
+                    ]
+                ),
+                // A framework target which builds a static library, but which has been configured as mergeable.
+                TestStandardTarget(
+                    "StaticFwkTarget",
+                    type: .framework,
+                    buildConfigurations: [
+                        TestBuildConfiguration("Config", buildSettings: [
+                            "MACH_O_TYPE": "staticlib",
+                            "MERGEABLE_LIBRARY": "YES",
+                        ]),
+                    ],
+                    buildPhases: [
+                        TestSourcesBuildPhase([
+                            "ClassOne.swift",
+                        ]),
+                    ]
+                ),
+            ])
+        let core = try await getCore()
+        let tester = try TaskConstructionTester(core, testProject)
+
+        for (buildType, optimizationOverrides) in [
+            ("Debug", ["GCC_OPTIMIZATION_LEVEL": "0", "SWIFT_OPTIMIZATION_LEVEL": "-Onone"]),
+            ("Release", ["DEPLOYMENT_POSTPROCESSING": "YES", "GCC_OPTIMIZATION_LEVEL": "s", "SWIFT_OPTIMIZATION_LEVEL": "-O"]),
+        ] {
+            let (SYMROOT, OBJROOT, DSTROOT) = buildDirs(in: Path("/tmp/buildDir"), for: buildType)
+            let parameters = BuildParameters(configuration: "Config", overrides: [
+                "SYMROOT": SYMROOT,
+                "OBJROOT": OBJROOT,
+                "DSTROOT": DSTROOT,
+            ].merging(optimizationOverrides, uniquingKeysWith: { $1 }))
+            let targets = tester.workspace.projects[0].targets.map({ BuildRequest.BuildTargetInfo(parameters: parameters, target: $0) })
+            let request = BuildRequest(parameters: parameters, buildTargets: targets, continueBuildingAfterErrors: true, useParallelTargets: true, useImplicitDependencies: true, useDryRun: false)
+            await tester.checkBuild(parameters, runDestination: .iOS, buildRequest: request) { results in
+                results.checkTarget("StaticFwkTarget") { target in
+                    // The static framework should not be linked as mergeable.
+                    results.checkNoTask(.matchTarget(target), .matchRuleType("Ld"))
+                    results.checkTask(.matchTarget(target), .matchRuleType("Libtool")) { task in
+                        task.checkCommandLineDoesNotContain("-make_mergeable")
+                        task.checkCommandLineDoesNotContain("-add_mergeable_debug_hook")
+                    }
+                }
+
+                // The merged binary should link the static framework normally.
+                results.checkTarget("AppTarget") { target in
+                    results.checkTask(.matchTarget(target), .matchRuleType("Ld")) { task in
+                        task.checkCommandLineContains(["-framework", "StaticFwkTarget"])
+                        task.checkCommandLineDoesNotContain("-merge_framework")
+                        task.checkCommandLineDoesNotContain("-no_merge_framework")
+                    }
+                }
+
+                results.checkError(.prefix("MERGEABLE_LIBRARY is enabled, but MACH_O_TYPE = staticlib. Only dynamic libraries can be built as mergeable libraries. (in target 'StaticFwkTarget' from project 'aProject')"))
+                results.checkNoDiagnostics()
+            }
+        }
+    }
+
+    /// Test that automatically creating a merged binary via `MERGED_BINARY_TYPE = automatic` does not configure dependencies which are not building dynamic libraries to be mergeable.
+    @Test(.requireSDKs(.iOS))
+    func automaticMergedBinaryWithStaticDependencies() async throws {
+        let testProject = try await TestProject(
+            "aProject",
+            groupTree: TestGroup(
+                "SomeFiles",
+                children: [
+                    TestFile("Application.swift"),
+                    TestFile("ClassOne.swift"),
+                    TestFile("ClassTwo.swift"),
+                    TestFile("ClassThree.swift"),
+                ]),
+            buildConfigurations: [
+                TestBuildConfiguration(
+                    "Config",
+                    buildSettings: [
+                        "AD_HOC_CODE_SIGNING_ALLOWED": "YES",
+                        "CODE_SIGN_IDENTITY": "-",
+                        "GENERATE_INFOPLIST_FILE": "YES",
+                        "LIBTOOL": libtoolPath.str,
+                        "PRODUCT_NAME": "$(TARGET_NAME)",
+                        "SDKROOT": "iphoneos",
+                        "SWIFT_INSTALL_OBJC_HEADER": "NO",
+                        "SWIFT_EXEC": swiftCompilerPath.str,
+                        "SWIFT_VERSION": swiftVersion,
+                        "TAPI_EXEC": tapiToolPath.str,
+                    ]),
+            ],
+            targets: [
+                TestStandardTarget(
+                    "AppTarget",
+                    type: .application,
+                    buildConfigurations: [
+                        TestBuildConfiguration("Config", buildSettings: [
+                            "MERGED_BINARY_TYPE": "automatic",
+                        ]),
+                    ],
+                    buildPhases: [
+                        TestSourcesBuildPhase([
+                            "Application.swift",
+                        ]),
+                        TestFrameworksBuildPhase([
+                            "DynamicFwkTarget.framework",
+                            "StaticFwkTarget.framework",
+                            "libStaticLibTarget.a",
+                        ]),
+                        TestCopyFilesBuildPhase([
+                            TestBuildFile("DynamicFwkTarget.framework", codeSignOnCopy: true),
+                        ], destinationSubfolder: .frameworks, onlyForDeployment: false)
+                    ]
+                ),
+                // A normal dynamic framework, which should be made mergeable.
+                TestStandardTarget(
+                    "DynamicFwkTarget",
+                    type: .framework,
+                    buildConfigurations: [
+                        TestBuildConfiguration("Config"),
+                    ],
+                    buildPhases: [
+                        TestSourcesBuildPhase([
+                            "ClassOne.swift",
+                        ]),
+                    ]
+                ),
+                // A framework target which builds a static library, which should not be made mergeable.
+                TestStandardTarget(
+                    "StaticFwkTarget",
+                    type: .framework,
+                    buildConfigurations: [
+                        TestBuildConfiguration("Config",buildSettings: [
+                            "MACH_O_TYPE": "staticlib",
+                        ]),
+                    ],
+                    buildPhases: [
+                        TestSourcesBuildPhase([
+                            "ClassTwo.swift",
+                        ]),
+                    ]
+                ),
+                // A static library target, which should not be made mergeable.
+                TestStandardTarget(
+                    "StaticLibTarget",
+                    type: .staticLibrary,
+                    buildConfigurations: [
+                        TestBuildConfiguration("Config"),
+                    ],
+                    buildPhases: [
+                        TestSourcesBuildPhase([
+                            "ClassThree.swift",
+                        ]),
+                    ]
+                ),
+            ])
+        let core = try await getCore()
+        let tester = try TaskConstructionTester(core, testProject)
+
+        for (buildType, optimizationOverrides) in [
+            ("Debug", ["GCC_OPTIMIZATION_LEVEL": "0", "SWIFT_OPTIMIZATION_LEVEL": "-Onone"]),
+            ("Release", ["DEPLOYMENT_POSTPROCESSING": "YES", "GCC_OPTIMIZATION_LEVEL": "s", "SWIFT_OPTIMIZATION_LEVEL": "-O"]),
+        ] {
+            let isDebug = buildType == "Debug"
+            let (SYMROOT, OBJROOT, DSTROOT) = buildDirs(in: Path("/tmp/buildDir"), for: buildType)
+            let parameters = BuildParameters(configuration: "Config", overrides: [
+                "SYMROOT": SYMROOT,
+                "OBJROOT": OBJROOT,
+                "DSTROOT": DSTROOT,
+            ].merging(optimizationOverrides, uniquingKeysWith: { $1 }))
+            let targets = tester.workspace.projects[0].targets.map({ BuildRequest.BuildTargetInfo(parameters: parameters, target: $0) })
+            let request = BuildRequest(parameters: parameters, buildTargets: targets, continueBuildingAfterErrors: false, useParallelTargets: true, useImplicitDependencies: true, useDryRun: false)
+            await tester.checkBuild(parameters, runDestination: .iOS, buildRequest: request) { results in
+                // The dynamic framework should be built as mergeable.
+                results.checkTarget("DynamicFwkTarget") { target in
+                    results.checkTask(.matchTarget(target), .matchRuleType("Ld")) { task in
+                        task.checkCommandLineContains([isDebug ? "-add_mergeable_debug_hook" : "-make_mergeable"])
+                    }
+                }
+
+                // The static targets should not be built as mergeable.
+                for targetName in ["StaticFwkTarget", "StaticLibTarget"] {
+                    results.checkTarget(targetName) { target in
+                        results.checkNoTask(.matchTarget(target), .matchRuleType("Ld"))
+                        results.checkTask(.matchTarget(target), .matchRuleType("Libtool")) { task in
+                            task.checkCommandLineDoesNotContain("-make_mergeable")
+                            task.checkCommandLineDoesNotContain("-add_mergeable_debug_hook")
+                        }
+                        results.checkNoTask(.matchTarget(target), .matchRuleType("WriteAuxiliaryFile"), .matchRuleItemBasename("bundle_lookup_helper.swift"))
+                    }
+                }
+
+                // The merged binary should only merge the dynamic framework.
+                results.checkTarget("AppTarget") { target in
+                    results.checkTask(.matchTarget(target), .matchRuleType("Ld")) { task in
+                        task.checkCommandLineContains(["-Xlinker", isDebug ? "-no_merge_framework" : "-merge_framework", "-Xlinker", "DynamicFwkTarget"])
+                        task.checkCommandLineContains(["-framework", "StaticFwkTarget"])
+                        task.checkCommandLineContains(["-lStaticLibTarget"])
+                        task.checkCommandLineDoesNotContain("-merge_library")
+                        task.checkCommandLineDoesNotContain("-no_merge_library")
+                    }
+                }
+
+                results.checkNoDiagnostics()
             }
         }
     }
