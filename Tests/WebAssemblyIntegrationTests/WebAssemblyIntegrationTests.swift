@@ -257,6 +257,99 @@ fileprivate struct WebAssemblyIntegrationTests: CoreBasedTests {
         }
     }
 
+    @Test(.requireSDKs(.host), .requiresWebAssemblySwiftSDK, .skipXcodeToolchain)
+    func packageResourceBundleAccessor() async throws {
+        try await withTemporaryDirectory { (tmpDir: Path) in
+            let testProject = try await TestProject(
+                "TestProject",
+                sourceRoot: tmpDir,
+                groupTree: TestGroup(
+                    "SomeFiles",
+                    children: [
+                        TestFile("main.swift"),
+                        TestFile("greeting.txt"),
+                    ]),
+                buildConfigurations: [
+                    TestBuildConfiguration("Debug", buildSettings: [
+                        "PRODUCT_NAME": "$(TARGET_NAME)",
+                        "SWIFT_VERSION": swiftVersion,
+                        "SDKROOT": "auto",
+                        "SUPPORTED_PLATFORMS": "$(AVAILABLE_PLATFORMS)",
+                        "LINKER_DRIVER": "auto",
+                        "GENERATE_RESOURCE_ACCESSORS": "YES",
+                    ])
+                ],
+                targets: [
+                    TestStandardTarget(
+                        "tool",
+                        type: .commandLineTool,
+                        buildConfigurations: [
+                            TestBuildConfiguration("Debug", buildSettings: [
+                                "PACKAGE_RESOURCE_BUNDLE_NAME": "tool_resources",
+                            ])
+                        ],
+                        buildPhases: [
+                            TestSourcesBuildPhase(["main.swift"])
+                        ],
+                        dependencies: ["tool_resources"]
+                    ),
+                    TestStandardTarget(
+                        "tool_resources",
+                        type: .bundle,
+                        buildConfigurations: [
+                            TestBuildConfiguration("Debug", buildSettings: [
+                                "GENERATE_INFOPLIST_FILE": "YES",
+                                "EXECUTABLE_NAME": "",
+                            ])
+                        ],
+                        buildPhases: [
+                            TestResourcesBuildPhase(["greeting.txt"])
+                        ]
+                    ),
+                ])
+            let core = try await Self.getSwiftSDKIntegrationTestingCore()
+            let tester = try await BuildOperationTester(core, testProject, simulated: false)
+
+            let projectDir = tester.workspace.projects[0].sourceRoot
+
+            try await tester.fs.writeFileContents(projectDir.join("main.swift")) { stream in
+                stream <<< """
+                    import Foundation
+                    print(Bundle.module.bundlePath)
+                    print(try String(contentsOf: Bundle.module.url(forResource: "greeting", withExtension: "txt")!, encoding: .utf8))
+                """
+            }
+            try await tester.fs.writeFileContents(projectDir.join("greeting.txt")) { stream in
+                stream <<< "Hello from a resource!"
+            }
+
+            let swiftSDK = try #require(await core.findWebAssemblySwiftSDK())
+            let destination = try RunDestinationInfo(sdkManifestPath: swiftSDK.manifestPath, triple: "wasm32-unknown-wasip1", targetArchitecture: "wasm32", supportedArchitectures: ["wasm32"], disableOnlyActiveArch: false, core: core)
+            try await tester.checkBuild(runDestination: destination) { results in
+                results.checkNoErrors()
+                let settings = results.buildRequestContext.getCachedSettings(results.buildRequest.parameters)
+                let wasmKitPath = try #require(try settings.executableSearchPaths.lookup(subject: .executable(basename: "wasmkit"), operatingSystem: ProcessInfo.processInfo.hostOperatingSystem()))
+                let productsDir = projectDir.join("build").join("Debug-webassembly-wasm32")
+                let deploymentDir = tmpDir.join("deployed")
+                try tester.fs.createDirectory(deploymentDir)
+                try tester.fs.copy(productsDir.join("tool.wasm"), to: deploymentDir.join("tool.wasm"))
+
+                func checkRun(accessibleDir: Path) async throws {
+                    let executionResult = try await Process.getOutput(url: URL(fileURLWithPath: wasmKitPath.str), arguments: ["run", "--dir", accessibleDir.str, deploymentDir.join("tool.wasm").str])
+                    #expect(executionResult.exitStatus == .exit(0))
+                    #expect(String(decoding: executionResult.stdout, as: UTF8.self) == "\(accessibleDir.join("tool_resources.bundle").str)\nHello from a resource!\n")
+                    #expect(String(decoding: executionResult.stderr, as: UTF8.self) == "")
+                }
+
+                // The directory containing the executable is not accessible to the guest.
+                try await checkRun(accessibleDir: productsDir)
+
+                try tester.fs.copy(productsDir.join("tool_resources.bundle"), to: deploymentDir.join("tool_resources.bundle"))
+                try await checkRun(accessibleDir: deploymentDir)
+            }
+        }
+    }
+
     enum TestingFramework: String, CaseIterable, CustomStringConvertible, Sendable {
         case swiftTesting
         case xctest
