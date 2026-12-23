@@ -561,8 +561,8 @@ fileprivate struct ClangCompilationCachingTests: CoreBasedTests {
     // from the exact command line (including absolute source/output paths); two independently
     // rooted workspaces would produce different keys and could never hit, regardless of the
     // plugin's remote-caching behavior.
-    @Test(.requireSDKs(.macOS))
-    func remoteCaching() async throws {
+    @Test(.requireSDKs(.macOS), arguments: [false, true])
+    func remoteCaching(detachedKeyQueries: Bool) async throws {
         try await withTemporaryDirectory { tmpDirPath in
             let remoteServicePath = tmpDirPath.join("RemoteCache")
             let pluginPath = try MockCASPluginLocator.locate()
@@ -572,6 +572,7 @@ fileprivate struct ClangCompilationCachingTests: CoreBasedTests {
                 "PRODUCT_NAME": "$(TARGET_NAME)",
                 "CLANG_ENABLE_COMPILE_CACHE": "YES",
                 "COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS": "YES",
+                "COMPILATION_CACHE_ENABLE_DETACHED_KEY_QUERIES": detachedKeyQueries ? "YES" : "NO",
                 "COMPILATION_CACHE_ENABLE_PLUGIN": "YES",
                 "COMPILATION_CACHE_PLUGIN_PATH": pluginPath.str,
                 "COMPILATION_CACHE_REMOTE_SERVICE_PATH": remoteServicePath.str,
@@ -624,6 +625,7 @@ fileprivate struct ClangCompilationCachingTests: CoreBasedTests {
             let localCASPath1 = tmpDirPath.join("CompilationCache1").join("plugin")
             let uploadEntries = try readCallLog(at: localCASPath1)
             #expect(uploadEntries.contains { $0.function.hasPrefix("llcas_actioncache_put_for_digest") && $0.globally == true && $0.outcome == "success" })
+            checkNoBlockingRemoteLookups(uploadEntries)
 
             // "Machine" 2: fresh local CAS, but the same remote service path -> should hit remotely.
             // Clean the build folder first so the task actually re-runs rather than being skipped
@@ -653,6 +655,7 @@ fileprivate struct ClangCompilationCachingTests: CoreBasedTests {
             // same build correctly find it locally.)
             let precedingLocalOnlyHits = downloadEntries[..<remoteHitIndex].filter { $0.function.hasPrefix("llcas_actioncache_get_for_digest") && $0.globally != true && $0.outcome == "success" }
             #expect(precedingLocalOnlyHits.isEmpty)
+            checkNoBlockingRemoteLookups(downloadEntries)
 
             // Simulate losing the local CAS and touch the source file without changing its content,
             // so the compile action's cache key stays the same for an incremental build.
@@ -673,8 +676,17 @@ fileprivate struct ClangCompilationCachingTests: CoreBasedTests {
                 let downloadEntries = try readCallLog(at: localCASPath2)
                 let hadRemoteQuery = downloadEntries.contains(where: { $0.function.hasPrefix("llcas_actioncache_get_for_digest") && $0.globally == true && $0.outcome == "success" && $0.source == "remote" })
                 #expect(hadRemoteQuery, "no successful remote action-cache hit found")
+                checkNoBlockingRemoteLookups(downloadEntries)
             }
         }
+    }
+
+    /// Checks that no remote action cache lookup blocked a thread of the Swift concurrency pool.
+    ///
+    /// Also checks that the log has calls from the pool at all, otherwise the check would be vacuous.
+    private func checkNoBlockingRemoteLookups(_ entries: [MockCASCallLogEntry], sourceLocation: SourceLocation = #_sourceLocation) {
+        #expect(entries.contains { $0.isOnSwiftConcurrencyThread == true }, "no CAS calls from the Swift concurrency pool were logged", sourceLocation: sourceLocation)
+        #expect(entries.filter(\.isBlockingRemoteLookupOnSwiftConcurrencyThread) == [], sourceLocation: sourceLocation)
     }
 
     @Test(.requireSDKs(.macOS))

@@ -567,6 +567,7 @@ fileprivate struct SwiftDepScanCachingTests: CoreBasedTests {
                 #expect(entries.contains { $0.function.hasPrefix("llcas_actioncache_put_for_digest") && $0.globally == true && $0.keyDigest == signatureKey && $0.valueDigest == planID && $0.outcome == "success" })
                 // The remote key query was a miss.
                 #expect(entries.contains { $0.function.hasPrefix("llcas_actioncache_get_for_digest") && $0.globally == true && $0.keyDigest == signatureKey && $0.outcome == "notfound" })
+                checkNoBlockingRemoteLookups(entries)
             }
 
             // Remove the local CAS of machine 1, to make sure machine 2 doesn't depend on it.
@@ -614,6 +615,7 @@ fileprivate struct SwiftDepScanCachingTests: CoreBasedTests {
                 #expect(precedingLocalOnlyHits.isEmpty, sourceLocation: sourceLocation)
                 // The planned build object was downloaded from the remote CAS.
                 #expect(entries[remoteHitIndex...].contains { $0.function.hasPrefix("llcas_cas_load_object") && $0.objectDigest == planID && $0.outcome == "success" && $0.source == "remote" }, sourceLocation: sourceLocation)
+                checkNoBlockingRemoteLookups(entries, sourceLocation: sourceLocation)
             }
 
             try await checkRemoteHitBuild()
@@ -677,6 +679,14 @@ fileprivate struct SwiftDepScanCachingTests: CoreBasedTests {
 }
 
 extension SwiftDepScanCachingTests {
+    /// Checks that no remote action cache lookup blocked a thread of the Swift concurrency pool.
+    ///
+    /// Also checks that the log has calls from the pool at all, otherwise the check would be vacuous.
+    fileprivate func checkNoBlockingRemoteLookups(_ entries: [MockCASCallLogEntry], sourceLocation: SourceLocation = #_sourceLocation) {
+        #expect(entries.contains { $0.isOnSwiftConcurrencyThread == true }, "no CAS calls from the Swift concurrency pool were logged", sourceLocation: sourceLocation)
+        #expect(entries.filter(\.isBlockingRemoteLookupOnSwiftConcurrencyThread) == [], sourceLocation: sourceLocation)
+    }
+
     /// The common build settings for enabling prescan caching.
     fileprivate func prescanBuildSettings(_ tmpDirPath: Path) async throws -> [String: String] {
         return try await [
