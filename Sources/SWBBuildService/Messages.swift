@@ -294,7 +294,9 @@ extension MessageHandler where MessageType: SessionMessage & PIFProvidingRequest
         let workspace = try loader.load(workspaceSignature: workspaceSignature)
 
         // Create the workspace context.
-        session.workspaceContext = WorkspaceContext(core: session.core, workspace: workspace, processExecutionCache: ProcessExecutionCache())
+        let workspaceContext = WorkspaceContext(core: session.core, workspace: workspace, processExecutionCache: ProcessExecutionCache())
+        workspaceContext.updateUserInfo(makeDefaultUserInfo())
+        session.workspaceContext = workspaceContext
 
         return VoidResponse()
     }

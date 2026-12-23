@@ -304,6 +304,8 @@ public protocol CommandProducer: PlatformBuildContext, SpecLookupContext, Refere
     var userPreferences: UserPreferences { get }
 
     var hostOperatingSystem: OperatingSystem { get }
+
+    var processEnvironment: [String: String] { get }
 }
 
 extension CommandProducer {

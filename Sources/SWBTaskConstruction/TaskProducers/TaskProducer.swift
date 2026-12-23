@@ -1396,6 +1396,14 @@ extension TaskProducerContext: CommandProducer {
         workspaceContext.core.hostOperatingSystem
     }
 
+    public var processEnvironment: [String: String] {
+        var environment = workspaceContext.userInfo?.buildSystemEnvironment ?? [:]
+        if let processEnvironment = workspaceContext.userInfo?.processEnvironment {
+            environment.merge(processEnvironment, uniquingKeysWith: { _, processValue in processValue })
+        }
+        return environment
+    }
+
     public var needsVFS: Bool {
         return globalProductPlan.needsVFS
     }
