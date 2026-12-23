@@ -2420,6 +2420,13 @@ private class SettingsBuilder: ProjectMatchLookup, TripleLookup {
 
             // If this is a mergeable library, for a release build we want to build it as mergeable, whereas for a debug build we want to add the mergeable debug hook.
             if scope.evaluate(BuiltinMacros.MERGEABLE_LIBRARY) {
+                // Only dynamic libraries can be mergeable.  (Automatic merged binaries only configure dynamic library dependencies as mergeable, so this is primarily diagnosing manual configuration.)
+                if target is StandardTarget {
+                    let machOType = scope.evaluate(BuiltinMacros.MACH_O_TYPE)
+                    if machOType != "mh_dylib" {
+                        self.errors.append("MERGEABLE_LIBRARY is enabled, but MACH_O_TYPE = \(machOType.isEmpty ? "<empty>" : machOType). Only dynamic libraries can be built as mergeable libraries.")
+                    }
+                }
                 if scope.evaluate(BuiltinMacros.IS_UNOPTIMIZED_BUILD) {
                     table.push(BuiltinMacros.ADD_MERGEABLE_DEBUG_HOOK, literal: true)
                 }

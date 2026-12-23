@@ -572,7 +572,8 @@ package final class SourcesTaskProducer: FilesBasedBuildPhaseTaskProducerBase, F
                     // Right now, we only use reexport_merge and merge modes if the BuildFile was produced by a target and that target is a mergeable library.  This may change in the future as we add more scenarios.
                     if let settings = producingTargetSettings {
                         // Every mergeable framework or library which was built by a target which we're linking in this manner should be either reexported-merged or normally merged (because otherwise they wouldn't be a mergeable library).
-                        if settings.globalScope.evaluate(BuiltinMacros.MERGEABLE_LIBRARY) {
+                        // A target which isn't building a dynamic library can't be merged, even if it has been (erroneously) configured as mergeable.
+                        if settings.globalScope.evaluate(BuiltinMacros.MERGEABLE_LIBRARY), settings.globalScope.evaluate(BuiltinMacros.MACH_O_TYPE) == "mh_dylib" {
                             return settings.globalScope.evaluate(BuiltinMacros.MAKE_MERGEABLE) ? .merge : .reexport_merge
                         }
                     }
@@ -772,7 +773,8 @@ package final class SourcesTaskProducer: FilesBasedBuildPhaseTaskProducerBase, F
                     // If we're merging libraries, and this XCFramework library has been built as mergeable, then we merge or reexport it based on IS_UNOPTIMIZED_BUILD.
                     // This means there's to way to force a merge in debug builds, but it's not clear whether that is desirable behavior anyway.
                     if scope.evaluate(BuiltinMacros.MERGE_LINKED_LIBRARIES) {
-                        if library.mergeableMetadata {
+                        // A static library can never be merged, regardless of its metadata.
+                        if library.mergeableMetadata, library.libraryType != .staticLibrary {
                             return scope.evaluate(BuiltinMacros.IS_UNOPTIMIZED_BUILD) ? .reexport_merge : .merge
                         }
                     }
