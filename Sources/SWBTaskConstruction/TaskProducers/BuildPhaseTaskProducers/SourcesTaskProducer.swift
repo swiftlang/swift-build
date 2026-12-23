@@ -2274,6 +2274,29 @@ package final class SourcesTaskProducer: FilesBasedBuildPhaseTaskProducerBase, F
     private func generatePackageTargetBundleAccessorForSwift(_ scope: MacroEvaluationScope, bundleName: String) async -> GeneratedSourceCodeResult {
         let filePath = scope.evaluate(BuiltinMacros.DERIVED_SOURCES_DIR).join("resource_bundle_accessor.swift")
 
+        let candidates: String
+        if context.sdkVariant?.llvmTargetTripleSys?.hasPrefix("wasi") == true {
+            // `Bundle.main` traps on WASI if the guest can't access the directory containing the executable, and `Bundle(for:)` goes through `Bundle.main`.
+            candidates = """
+                        // Bundle should be present here when deployed alongside the executable.
+                        ProcessInfo.processInfo.arguments.first.map { URL(fileURLWithPath: $0).deletingLastPathComponent() },
+
+                        // For running from the build directory.
+                        URL(fileURLWithPath: "\(scope.evaluate(BuiltinMacros.BUILT_PRODUCTS_DIR).str.asSwiftStringLiteralContent)"),
+            """
+        } else {
+            candidates = """
+                        // Bundle should be present here when the package is linked into an App.
+                        Bundle.main.resourceURL,
+
+                        // Bundle should be present here when the package is linked into a framework.
+                        Bundle(for: BundleFinder.self).resourceURL,
+
+                        // For command-line tools.
+                        Bundle.main.bundleURL,
+            """
+        }
+
         let contents = bundleName.isEmpty ? """
             import class Foundation.Bundle
 
@@ -2311,14 +2334,7 @@ package final class SourcesTaskProducer: FilesBasedBuildPhaseTaskProducerBase, F
                     #endif
 
                     let candidates = overrides + [
-                        // Bundle should be present here when the package is linked into an App.
-                        Bundle.main.resourceURL,
-
-                        // Bundle should be present here when the package is linked into a framework.
-                        Bundle(for: BundleFinder.self).resourceURL,
-
-                        // For command-line tools.
-                        Bundle.main.bundleURL,
+            \(candidates)
                     ]
 
                     for candidate in candidates {
