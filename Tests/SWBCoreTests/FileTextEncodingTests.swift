@@ -62,6 +62,24 @@ import SWBTestSupport
         #expect(FileTextEncoding("not-a-utf").byteOrderMark == [])
     }
 
+    @Test
+    func detection() throws {
+        let inputs: [(bytes: [UInt8], string: String, encoding: FileTextEncoding)] = [
+            ([], "", .utf8),
+            ([0x41], "A", .utf8),
+            ([0xC3, 0xA9], "\u{E9}", .utf8),
+            ([0xEF, 0xBB, 0xBF, 0xC3, 0xA9], "\u{E9}", .utf8),
+            ([0xFE, 0xFF, 0x00, 0x41], "A", .utf16),
+            ([0xFF, 0xFE, 0x41, 0x00], "A", .utf16),
+            ([0xFF, 0xFE, 0x00, 0x00, 0x41, 0x00, 0x00, 0x00], "A", .utf32),
+        ]
+        for input in inputs {
+            let detected = try #require(FileTextEncoding.string(from: input.bytes, encoding: nil))
+            #expect(detected.string == input.string)
+            #expect(detected.originalEncoding == input.encoding)
+        }
+    }
+
     // This test case is mostly for illustration to help rationalize how Foundation
     // handles BOM and ensure our understanding of copystrings' behavior is correct.
     @Test

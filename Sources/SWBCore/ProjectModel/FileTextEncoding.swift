@@ -82,6 +82,19 @@ public extension FileTextEncoding {
             // Always detect ASCII as UTF-8, because we want to prefer Unicode encodings
             return (convertedString, stringEncoding == .ascii ? FileTextEncoding.utf8 : discoveredEncoding)
         }
+        #else
+        // Foundation cannot detect encodings here, so recognize only the Unicode encodings with a BOM, and UTF-8.
+        for encoding in [FileTextEncoding.utf32, .utf16] {
+            if let string = String(bytes, encoding: encoding) {
+                return (string, encoding)
+            }
+        }
+        // As on Darwin, the BOM is not a part of the string.
+        let byteOrderMark = FileTextEncoding.utf8.byteOrderMark
+        let contents = bytes.dropFirst(bytes.starts(with: byteOrderMark) ? byteOrderMark.count : 0)
+        if let string = String(contents, encoding: .utf8) {
+            return (string, .utf8)
+        }
         #endif
 
         return nil
