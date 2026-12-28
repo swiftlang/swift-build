@@ -559,8 +559,13 @@ package final class GlobalProductPlan: GlobalTargetInfoProvider
                 }
             }
 
+            // A task that does not run for this configured target does not need its tools for indexing.
+            let currentPlatformFilter = PlatformFilter(targetSettings.globalScope)
+            let currentBuildConfigurationFilter = BuildConfigurationFilter(targetSettings.globalScope)
             for customTask in configuredTarget.target.customTasks {
                 guard customTask.preparesForIndexing else { continue }
+                guard currentPlatformFilter.matches(customTask.platformFilters),
+                      currentBuildConfigurationFilter.matches(customTask.buildConfigurationFilters) else { continue }
                 for input in customTask.inputFilePaths.map({ Path(targetSettings.globalScope.evaluate($0)).normalize() }) {
                     if let producingTarget = targetsByCommandLineToolProductPath[input] {
                         targetsRequiredToBuildForIndexing.insert(producingTarget)

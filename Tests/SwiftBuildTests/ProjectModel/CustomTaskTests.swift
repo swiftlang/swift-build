@@ -66,6 +66,30 @@ fileprivate struct CustomTaskTests {
         try testCodable(task) { $0.enableSandboxing = true }
         try testCodable(task) { $0.preparesForIndexing = true }
         try testCodable(task) { $0.alwaysOutOfDate = true }
+        try testCodable(task) { $0.platformFilters = [ProjectModel.PlatformFilter(platform: "macos"), ProjectModel.PlatformFilter(platform: "linux", environment: "gnu")] }
+        try testCodable(task) { $0.buildConfigurationFilters = [ProjectModel.BuildConfigurationFilter(buildConfiguration: "Debug")] }
+    }
+
+    @Test func filtersAreEncodedOnlyWhenSet() throws {
+        var task = ProjectModel.CustomTask.example
+        // An unfiltered task does not encode the filter keys, so that its PIF does not change.
+        #expect(try !encodedKeys(task).contains("platformFilters"))
+        #expect(try !encodedKeys(task).contains("buildConfigurationFilters"))
+
+        task.platformFilters = [ProjectModel.PlatformFilter(platform: "macos")]
+        task.buildConfigurationFilters = [ProjectModel.BuildConfigurationFilter(buildConfiguration: "Release")]
+        #expect(try encodedKeys(task).contains("platformFilters"))
+        #expect(try encodedKeys(task).contains("buildConfigurationFilters"))
+    }
+
+    @Test func decodesWithoutFilters() throws {
+        // A PIF from a client without filter support has no filter keys.
+        let json = """
+        {"commandLine":["tool"],"environment":[],"executionDescription":"","inputFilePaths":[],"outputFilePaths":[],"enableSandboxing":"false","preparesForIndexing":"false"}
+        """
+        let task = try JSONDecoder().decode(ProjectModel.CustomTask.self, from: Data(json.utf8))
+        #expect(task.platformFilters.isEmpty)
+        #expect(task.buildConfigurationFilters.isEmpty)
     }
 }
 
