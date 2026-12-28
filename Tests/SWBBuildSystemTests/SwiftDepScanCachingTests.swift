@@ -190,21 +190,38 @@ fileprivate struct SwiftDepScanCachingTests: CoreBasedTests {
         }
     }
 
-    /// `SWIFT_ENABLE_PRESCAN_CACHING` doesn't support rebuilds yet, the build folder needs to be cleaned first.
+    /// A rebuild plans with the dependency scanner, and its plan is not stored under the prescan key.
     @Test(.requireSDKs(.macOS))
-    func errorOnRebuild() async throws {
+    func rebuild() async throws {
         try await withTemporaryDirectory { (tmpDirPath: Path) async throws -> Void in
-            let testWorkspace = try await singleFrameworkWorkspace(tmpDirPath)
+            let testWorkspace = try await singleFrameworkWorkspace(tmpDirPath, sourceFiles: ["lib.swift", "other.swift"])
             let tester = try await BuildOperationTester(getCore(), testWorkspace, simulated: false)
             let SRCROOT = testWorkspace.sourceRoot.join("aProject")
+            let libPath = SRCROOT.join("Sources/lib.swift")
 
-            try await tester.fs.writeFileContents(SRCROOT.join("Sources/lib.swift")) {
+            func checkCleanBuild(hit: Bool, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+                try await tester.checkBuild(runDestination: .macOS, buildCommand: .cleanBuildFolder(style: .regular), body: { _ in })
+                try await tester.checkBuild(runDestination: .macOS, persistent: true) { results in
+                    let planTask: Task = try results.checkTask(.matchRuleType("SwiftDriver"), sourceLocation: sourceLocation) { $0 }
+                    if hit {
+                        results.checkDepscanCacheHit(planTask, sourceLocation: sourceLocation)
+                    } else {
+                        results.checkDepscanCacheMiss(planTask, sourceLocation: sourceLocation)
+                        results.checkTaskExists(.matchRuleType("SwiftCachingCacheDepscanPlan"), sourceLocation: sourceLocation)
+                    }
+                    results.checkTaskExists(.matchRuleType("SwiftCompile"), .matchRuleItemBasename("lib.swift"), sourceLocation: sourceLocation)
+                    results.checkTaskExists(.matchRuleType("SwiftCompile"), .matchRuleItemBasename("other.swift"), sourceLocation: sourceLocation)
+                    results.checkNoErrors(sourceLocation: sourceLocation)
+                }
+            }
+
+            try await tester.fs.writeFileContents(libPath) {
                 $0 <<< "public func foo() {}\n"
             }
-
-            try await tester.checkBuild(runDestination: .macOS, persistent: true) { results in
-                results.checkNoErrors()
+            try await tester.fs.writeFileContents(SRCROOT.join("Sources/other.swift")) {
+                $0 <<< "public func other() {}\n"
             }
+            try await checkCleanBuild(hit: false)
 
             // A null build doesn't re-plan.
             try await tester.checkBuild(runDestination: .macOS, persistent: true) { results in
@@ -212,18 +229,84 @@ fileprivate struct SwiftDepScanCachingTests: CoreBasedTests {
                 results.checkNoErrors()
             }
 
-            try await tester.fs.writeFileContents(SRCROOT.join("Sources/lib.swift")) {
+            try await tester.fs.writeFileContents(libPath) {
                 $0 <<< "public func foo() {}\npublic func bar() {}\n"
             }
-
             try await tester.checkBuild(runDestination: .macOS, persistent: true) { results in
-                results.checkError(.prefix("SWIFT_ENABLE_PRESCAN_CACHING does not support rebuilds yet"))
+                results.checkTaskExists(.matchRuleType("SwiftCompile"), .matchRuleItemBasename("lib.swift"))
+                results.checkNoTask(.matchRuleType("SwiftCachingCacheDepscanPlan"))
                 results.checkNoErrors()
             }
 
-            try await tester.checkBuild(runDestination: .macOS, buildCommand: .cleanBuildFolder(style: .regular), body: { _ in })
+            // Nothing was stored for the edited sources, and the plan stored by this build is complete.
+            try await checkCleanBuild(hit: false)
+            try await checkCleanBuild(hit: true)
+        }
+    }
 
+    /// A rebuild of a build directory whose first plan was replayed from the CAS.
+    @Test(.requireSDKs(.macOS))
+    func rebuildAfterReplay() async throws {
+        try await withTemporaryDirectory { (tmpDirPath: Path) async throws -> Void in
+            let testWorkspace = try await singleFrameworkWorkspace(tmpDirPath, sourceFiles: ["lib.swift", "other.swift"])
+            let tester = try await BuildOperationTester(getCore(), testWorkspace, simulated: false)
+            let SRCROOT = testWorkspace.sourceRoot.join("aProject")
+            let libPath = SRCROOT.join("Sources/lib.swift")
+
+            try await tester.fs.writeFileContents(libPath) {
+                $0 <<< "public func foo() {}\n"
+            }
+            try await tester.fs.writeFileContents(SRCROOT.join("Sources/other.swift")) {
+                $0 <<< "public func other() {}\n"
+            }
             try await tester.checkBuild(runDestination: .macOS, persistent: true) { results in
+                results.checkNoErrors()
+            }
+            try await tester.checkBuild(runDestination: .macOS, buildCommand: .cleanBuildFolder(style: .regular), body: { _ in })
+            try await tester.checkBuild(runDestination: .macOS, persistent: true) { results in
+                try results.checkDepscanCacheHit(results.checkTask(.matchRuleType("SwiftDriver")) { $0 })
+                results.checkNoErrors()
+            }
+
+            try await tester.fs.writeFileContents(libPath) {
+                $0 <<< "public func foo() {}\npublic func bar() {}\n"
+            }
+            try await tester.checkBuild(runDestination: .macOS, persistent: true) { results in
+                results.checkTaskExists(.matchRuleType("SwiftCompile"), .matchRuleItemBasename("lib.swift"))
+                results.checkNoTask(.matchRuleType("SwiftCachingCacheDepscanPlan"))
+                results.checkNoErrors()
+            }
+        }
+    }
+
+    /// An incremental plan isn't stored, even when the build directory has no record that it was planned with prescan caching before, as after enabling the setting for an existing build directory.
+    @Test(.requireSDKs(.macOS))
+    func incrementalPlanAfterEnablingPrescanCachingIsNotStored() async throws {
+        try await withTemporaryDirectory { (tmpDirPath: Path) async throws -> Void in
+            var buildSettings = try await prescanBuildSettings(tmpDirPath)
+            // Keep the compiler arguments the same when prescan caching gets enabled, so that the driver stays incremental.
+            buildSettings["SWIFT_ENABLE_CAS_SANDBOX"] = "YES"
+            let testWorkspace = try await singleFrameworkWorkspace(tmpDirPath, sourceFiles: ["lib.swift", "other.swift"], buildSettings: buildSettings)
+            let tester = try await BuildOperationTester(getCore(), testWorkspace, simulated: false)
+            let SRCROOT = testWorkspace.sourceRoot.join("aProject")
+            let libPath = SRCROOT.join("Sources/lib.swift")
+
+            try await tester.fs.writeFileContents(libPath) {
+                $0 <<< "public func foo() {}\n"
+            }
+            try await tester.fs.writeFileContents(SRCROOT.join("Sources/other.swift")) {
+                $0 <<< "public func other() {}\n"
+            }
+            try await tester.checkBuild(parameters: BuildParameters(configuration: "Debug", overrides: ["SWIFT_ENABLE_PRESCAN_CACHING": "NO"]), runDestination: .macOS, persistent: true) { results in
+                results.checkNoErrors()
+            }
+
+            // Only the timestamp changes, so the driver leaves the other file out of its plan.
+            try await tester.fs.updateTimestamp(libPath)
+            try await tester.checkBuild(parameters: BuildParameters(configuration: "Debug"), runDestination: .macOS, persistent: true) { results in
+                try results.checkDepscanCacheMiss(results.checkTask(.matchRuleType("SwiftDriver")) { $0 })
+                results.checkNoTask(.matchRuleType("SwiftCompile"), .matchRuleItemBasename("other.swift"))
+                results.checkNoTask(.matchRuleType("SwiftCachingCacheDepscanPlan"))
                 results.checkNoErrors()
             }
         }
@@ -341,8 +424,8 @@ fileprivate struct SwiftDepScanCachingTests: CoreBasedTests {
         }
     }
 
-    /// Updating the timestamp of a source file re-runs planning, but the key remains the same.
-    @Test(.requireSDKs(.macOS), .disabled("SWIFT_ENABLE_PRESCAN_CACHING doesn't support rebuilds yet"))
+    /// Updating the timestamp of a source file re-runs planning, which doesn't replay the stored plan over an existing build.
+    @Test(.requireSDKs(.macOS))
     func touchedSource() async throws {
         try await withTemporaryDirectory { (tmpDirPath: Path) async throws -> Void in
             let testWorkspace = try await singleFrameworkWorkspace(tmpDirPath)
@@ -360,7 +443,7 @@ fileprivate struct SwiftDepScanCachingTests: CoreBasedTests {
 
             try await tester.fs.updateTimestamp(libPath)
             try await tester.checkBuild(runDestination: .macOS, persistent: true) { results in
-                try results.checkDepscanCacheHit(results.checkTask(.matchRuleType("SwiftDriver")) { $0 })
+                results.checkTaskExists(.matchRuleType("SwiftDriver"))
                 results.checkNoTask(.matchRuleType("SwiftCachingCacheDepscanPlan"))
                 results.checkNoErrors()
             }

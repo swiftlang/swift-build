@@ -333,7 +333,14 @@ extension LibSwiftDriver {
         /// Working directory for compilation jobs in this build
         let workingDirectory: Path
 
-        public private(set) var wasDeserialized = false
+        /// Whether this plan was made by the driver and describes a whole build, so it can be replayed by a later build of the same inputs.
+        ///
+        /// An incremental plan leaves out the jobs which are up to date, and a deserialized plan is already stored.
+        public private(set) var canBeStored: Bool
+
+        public func preventStoring() {
+            canBeStored = false
+        }
 
         private var jobsUnfinished: Set<JobKey>
 
@@ -434,7 +441,7 @@ extension LibSwiftDriver {
                 eagerCompilationEnabled: eagerCompilationEnabled,
                 sdkInputsSignature: ""
             )
-            self.wasDeserialized = true
+            self.canBeStored = false
 
             for tempOutFileMap in tempOutFileMaps {
                 try localFileSystem.writeFileContents(AbsolutePath(validating: tempOutFileMap.path), bytes: tempOutFileMap.contents)
@@ -540,6 +547,7 @@ extension LibSwiftDriver {
             self.plannedTargetJobs = plannedTargetJobs
             self.driverTargetJobs = driverTargetJobs
             self.incrementalCompilationState = incrementalCompilationState
+            self.canBeStored = incrementalCompilationState.map { $0.skippedJobs.isEmpty && $0.skippedJobsNonCompile.isEmpty } ?? true
             self.producerMap = producerMap
             self.explicitModuleBuildJobKeys = explicitModuleBuildJobKeys
             self.compilationRequirementsIndices = compilationRequirementsIndices

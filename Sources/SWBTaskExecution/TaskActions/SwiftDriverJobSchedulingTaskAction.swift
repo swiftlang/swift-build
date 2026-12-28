@@ -164,7 +164,7 @@ open class SwiftDriverJobSchedulingTaskAction: TaskAction {
             guard dependencyID == Self.planningTaskID(jobTaskIDBase: jobTaskIDBase) else { return }
             do {
                 let plannedBuild = try graph.queryPlannedBuild(for: driverPayload.uniqueID)
-                if !plannedBuild.wasDeserialized && driverPayload.casOptions != nil && driverPayload.enablePrescanCaching {
+                if plannedBuild.canBeStored && driverPayload.casOptions != nil && driverPayload.enablePrescanCaching {
                     dynamicExecutionDelegate.requestDynamicTask(
                         toolIdentifier: SwiftCachingCacheDepscanPlanTaskAction.toolIdentifier,
                         taskKey: .swiftCachingCacheDepscanPlan(.init(driverPayload: driverPayload)),
