@@ -64,6 +64,63 @@ fileprivate struct ArchitectureTaskConstructionTests: CoreBasedTests {
         }
     }
 
+    /// The 32-bit iOS architectures build for deployment targets that can run them, and are an error for later ones.
+    @Test(.requireSDKs(.iOS))
+    func iOS32BitDeploymentTargetRange() async throws {
+        try await withTemporaryDirectory { tmpDir in
+            let testProject = try await TestProject(
+                "aProject",
+                sourceRoot: tmpDir,
+                groupTree: TestGroup(
+                    "SomeFiles",
+                    children: [
+                        TestFile("a.c"),
+                    ]),
+                buildConfigurations: [
+                    TestBuildConfiguration(
+                        "Debug",
+                        buildSettings: [
+                            "PRODUCT_NAME": "$(TARGET_NAME)",
+                            "GENERATE_INFOPLIST_FILE": "YES",
+                            "CC": clangCompilerPath.str,
+                            "SDKROOT": "iphoneos",
+                            "ONLY_ACTIVE_ARCH": "NO",
+                            "CODE_SIGNING_ALLOWED": "NO",
+                            // Current SDKs no longer list a deployment target old enough for 32-bit iOS.
+                            "__DIAGNOSE_INVALID_DEPLOYMENT_TARGET_AS_ERROR": "NO",
+                        ]),
+                ],
+                targets: [
+                    TestStandardTarget(
+                        "Test",
+                        type: .framework,
+                        buildPhases: [
+                            TestSourcesBuildPhase(["a.c"]),
+                        ]
+                    )
+                ])
+
+            let core = try await getCore()
+            let tester = try TaskConstructionTester(core, testProject)
+            for arch in ["armv7", "armv7s"] {
+                let archOverrides = ["ARCHS": "arm64 \(arch)", "VALID_ARCHS": "arm64 \(arch)"]
+
+                await tester.checkBuild(BuildParameters(configuration: "Debug", overrides: archOverrides.addingContents(of: ["IPHONEOS_DEPLOYMENT_TARGET": "10.0"])), runDestination: .anyiOSDevice) { results in
+                    results.checkTaskExists(.matchRuleType("CompileC"), .matchRuleItem("arm64"))
+                    results.checkTaskExists(.matchRuleType("CompileC"), .matchRuleItem(arch))
+                    results.checkWarning(.contains("The iOS deployment target 'IPHONEOS_DEPLOYMENT_TARGET' is set to 10.0"))
+                    results.checkNoDiagnostics()
+                }
+
+                await tester.checkBuild(BuildParameters(configuration: "Debug", overrides: archOverrides.addingContents(of: ["IPHONEOS_DEPLOYMENT_TARGET": "15.0"])), runDestination: .anyiOSDevice) { results in
+                    results.checkTaskExists(.matchRuleType("CompileC"), .matchRuleItem("arm64"))
+                    results.checkNoTask(.matchRuleType("CompileC"), .matchRuleItem(arch))
+                    results.checkError(.prefix("The \(arch) architecture is deprecated for your deployment target (iOS 15.0)"))
+                }
+            }
+        }
+    }
+
     // We must check the SDK version (e.g. 26.0) here rather than the build version (e.g. 26A1) because DriverKit SDKs do not provide the latter.
     @Test(.requireSDKs(.driverKit), .requireMinimumSDKVersion(sdkName: "driverkit", requiredVersion: Version(27, 0)))
     func driverKitX86BackDeployment() async throws {
