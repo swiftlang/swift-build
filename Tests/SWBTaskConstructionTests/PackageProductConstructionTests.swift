@@ -1208,8 +1208,8 @@ fileprivate struct PackageProductConstructionTests: CoreBasedTests {
         }
     }
 
-    @Test(.requireSDKs(.macOS, .iOS))
-    func packageResourceBundleEmbedding() async throws {
+    @Test(.requireSDKs(.macOS, .iOS), arguments: [false, true])
+    func packageResourceBundleEmbedding(codesignEnabled: Bool) async throws {
         let testProject = try await TestProject(
             "aProject",
             groupTree: TestGroup(
@@ -1221,8 +1221,8 @@ fileprivate struct PackageProductConstructionTests: CoreBasedTests {
                 ]),
             buildConfigurations: [
                 TestBuildConfiguration("Debug", buildSettings: [
-                    "CODE_SIGN_IDENTITY": "",
-                    "CODE_SIGNING_ALLOWED": "NO",
+                    "CODE_SIGN_IDENTITY": codesignEnabled ? "-" : "",
+                    "CODE_SIGNING_ALLOWED": codesignEnabled ? "YES" : "NO",
                     "SWIFT_EXEC": swiftCompilerPath.str,
                     "SWIFT_VERSION": "4.2",
                     "GENERATE_INFOPLIST_FILE": "YES",
@@ -1292,11 +1292,27 @@ fileprivate struct PackageProductConstructionTests: CoreBasedTests {
             results.checkTarget("app") { target in
                 results.checkTask(.matchTarget(target), .matchRuleType("Copy"), .matchRuleItemBasename("FOO.bundle")) { task in
                     task.checkCommandLineContains(["/tmp/Test/aProject/build/Debug/FOO.bundle", "/tmp/Test/aProject/build/Debug/app.app/Contents/Resources"])
+                    #expect(task.inputs.last is PlannedDirectoryTreeNode)
+                    #expect(task.inputs.last?.path.basename == "FOO.bundle")
+                    #expect(task.inputs.dropLast().contains { $0 is PlannedVirtualNode && $0.name.hasSuffix("-entry") })
+                }
+                if codesignEnabled {
+                    results.checkTask(.matchTarget(target), .matchRuleType("CodeSign"), .matchRuleItemBasename("app.app")) { task in
+                        #expect(task.inputs.contains { $0 is PlannedDirectoryTreeNode && $0.path == Path("/tmp/Test/aProject/build/Debug/app.app/Contents/Resources/FOO.bundle") })
+                    }
                 }
             }
             results.checkTarget("appex") { target in
                 results.checkTask(.matchTarget(target), .matchRuleType("Copy"), .matchRuleItemBasename("FOO.bundle")) { task in
                     task.checkCommandLineContains(["/tmp/Test/aProject/build/Debug/appex.appex/Contents/Resources"])
+                    #expect(task.inputs.last is PlannedDirectoryTreeNode)
+                    #expect(task.inputs.last?.path.basename == "FOO.bundle")
+                    #expect(task.inputs.dropLast().contains { $0 is PlannedVirtualNode && $0.name.hasSuffix("-entry") })
+                }
+                if codesignEnabled {
+                    results.checkTask(.matchTarget(target), .matchRuleType("CodeSign"), .matchRuleItemBasename("appex.appex")) { task in
+                        #expect(task.inputs.contains { $0 is PlannedDirectoryTreeNode && $0.path == Path("/tmp/Test/aProject/build/Debug/appex.appex/Contents/Resources/FOO.bundle") })
+                    }
                 }
             }
         }

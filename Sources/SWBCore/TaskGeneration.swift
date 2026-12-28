@@ -608,6 +608,9 @@ public struct TaskOrderingOptions: OptionSet, CustomDebugStringConvertible, Send
     /// Tasks that are blocked by headers of the same target completed copying
     public static let blockedByTargetHeaders = TaskOrderingOptions(1 << 4)
 
+    /// Tasks that need their ordering dependencies scanned before their directory tree inputs.
+    public static let directoryTreeInputsLast = TaskOrderingOptions(1 << 14)
+
     // DOWNSTREAM REQUIREMENTS: These are options which prevent certain kinds of downstream tasks from running until these tasks have finished running.  By convention, these tasks end with the word 'requirement', to distinguish them from upstream requirements.
 
     /// Tasks that need to run before downstream targets can start compiling their sources. This includes installing module maps, copying headers, and - because of Swift - compiling sources. This option is also used when creating tasks which execute shell scripts, as we want to be conservative with such scripts and not assume they won't impact downstream compilation.
@@ -641,6 +644,7 @@ public struct TaskOrderingOptions: OptionSet, CustomDebugStringConvertible, Send
 
             "immediate": TaskOrderingOptions.immediate,
             "blockedByTargetHeaders": .blockedByTargetHeaders,
+            "directoryTreeInputsLast": .directoryTreeInputsLast,
 
             "compilationRequirement": .compilationRequirement,
             "unsignedProductRequirement": .unsignedProductRequirement,

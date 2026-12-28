@@ -1307,6 +1307,12 @@ public final class TargetTaskProducerContext: TaskProducerContext {
             builder.preparesForIndexing = true
         }
         builder.inputs.append(contentsOf: additionalInputsForTask(options: options))
+        if options.contains(.directoryTreeInputsLast) {
+            // llbuild scans prior task inputs in order. Wait for ordering dependencies before scanning directory trees, which might gain new files during that build.
+            let directoryInputs = builder.inputs.filter { $0 is PlannedDirectoryTreeNode }
+            builder.inputs.removeAll { $0 is PlannedDirectoryTreeNode }
+            builder.inputs.append(contentsOf: directoryInputs)
+        }
         builder.mustPrecede.append(contentsOf: additionalMustPrecedeTasksForTask(options: options))
         return delegate.createTask(&builder)
     }

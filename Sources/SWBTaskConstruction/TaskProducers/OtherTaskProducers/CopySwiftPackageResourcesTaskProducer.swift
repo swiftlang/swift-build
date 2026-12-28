@@ -16,8 +16,7 @@ import SWBMacro
 
 /// Task producer for embedding the Swift package resource bundles into an app or framework.
 final class CopySwiftPackageResourcesTaskProducer: PhasedTaskProducer, TaskProducer {
-    func generateTasks() async -> [any PlannedTask] {
-        let scope = context.settings.globalScope
+    private func bundlePaths(_ scope: MacroEvaluationScope, reportErrors: Bool) -> [(input: Path, output: Path)] {
         let bundlesToEmbed = Set(scope.evaluate(BuiltinMacros.EMBED_PACKAGE_RESOURCE_BUNDLE_NAMES))
 
         // Return early if we don't have any bundles to embed.
@@ -41,7 +40,9 @@ final class CopySwiftPackageResourcesTaskProducer: PhasedTaskProducer, TaskProdu
             do {
                 return try context.getSpec(ident, ofType: ProductTypeSpec.self)
             } catch {
-                context.error("Couldn't look up product type '\(ident)' in domain '\(context.domain)': \(error)")
+                if reportErrors {
+                    context.error("Couldn't look up product type '\(ident)' in domain '\(context.domain)': \(error)")
+                }
                 return nil
             }
         }
@@ -62,21 +63,43 @@ final class CopySwiftPackageResourcesTaskProducer: PhasedTaskProducer, TaskProdu
             return []
         }
 
+        return bundlesToEmbed.map { bundleName in
+            let bundleFilename = bundleName + ".bundle"
+            let inputPath = scope.evaluate(BuiltinMacros.BUILT_PRODUCTS_DIR).join(bundleFilename)
+            let outputPath = scope.evaluate(BuiltinMacros.TARGET_BUILD_DIR).join(scope.evaluate(BuiltinMacros.UNLOCALIZED_RESOURCES_FOLDER_PATH)).join(bundleFilename)
+            return (inputPath, outputPath)
+        }
+    }
+
+    func prepare() {
+        let scope = context.settings.globalScope
+        guard scope.evaluate(BuiltinMacros.BUILD_COMPONENTS).contains("build") && scope.evaluate(BuiltinMacros.ENABLE_ADDITIONAL_CODESIGN_INPUT_TRACKING) else {
+            return
+        }
+
+        for (_, outputPath) in bundlePaths(scope, reportErrors: false) {
+            // Signing must track the embedded bundle, which is produced by the Copy task.
+            context.addAdditionalCodeSignInput(outputPath, scope: scope, alwaysAdd: true)
+        }
+    }
+
+    func generateTasks() async -> [any PlannedTask] {
+        let scope = context.settings.globalScope
+        let paths = bundlePaths(scope, reportErrors: true)
+        guard !paths.isEmpty else {
+            return []
+        }
+
         var tasks: [any PlannedTask] = []
 
         await appendGeneratedTasks(&tasks) { delegate in
-            for bundleName in bundlesToEmbed {
-                let bundleFilename = bundleName + ".bundle"
-                let inputPath = scope.evaluate(BuiltinMacros.BUILT_PRODUCTS_DIR).join(bundleFilename)
-
-                let outputPath = scope.evaluate(BuiltinMacros.TARGET_BUILD_DIR).join(scope.evaluate(BuiltinMacros.UNLOCALIZED_RESOURCES_FOLDER_PATH)).join(bundleFilename)
-
+            for (inputPath, outputPath) in paths {
                 // Also add this output to the privacy content so we can inspect those bundles.
                 delegate.declareGeneratedPrivacyPlistContent(outputPath)
 
                 let ignoreMissingInputs = scope.evaluate(BuiltinMacros.BUILD_COMPONENTS).contains("installLoc")
                 let cbc = CommandBuildContext(producer: context, scope: scope, inputs: [FileToBuild(absolutePath: inputPath, inferringTypeUsing: context)], output: outputPath)
-                await context.copySpec.constructCopyTasks(cbc, delegate, ignoreMissingInputs: ignoreMissingInputs)
+                await context.copySpec.constructCopyTasks(cbc, delegate, ignoreMissingInputs: ignoreMissingInputs, additionalTaskOrderingOptions: [.directoryTreeInputsLast])
             }
         }
 
