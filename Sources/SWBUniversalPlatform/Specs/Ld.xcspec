@@ -238,6 +238,19 @@
                 "CommandLinePrefixFlag" = "-O";
             },
             {
+                Name = "SWIFTC_LD_OPTIMIZATION_LEVEL";
+                Type = String;
+                Condition = "$(LINKER_DRIVER) == swiftc";
+                DefaultValue = "$(LD_OPTIMIZATION_LEVEL)";
+                CommandLineArgs = {
+                    "" = ();
+                    "<<otherwise>>" = (
+                        "-Xclang-linker",
+                        "-O$(value)",
+                    );
+                };
+            },
+            {
                 Name = "LD_SUPPRESS_WARNINGS";
                 Type = Boolean;
                 DefaultValue = "$(SUPPRESS_WARNINGS)";
