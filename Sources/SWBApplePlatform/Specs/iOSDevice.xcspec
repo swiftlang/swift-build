@@ -29,8 +29,8 @@
         Type = Architecture;
         Identifier = armv7;
         Name = "armv7";
-        DeploymentTargetRange = ( "0", "11" ); // retained for EDM
-        DeprecatedError = YES;
+        DeploymentTargetRange = ( "0", "11" );
+        ErrorOutsideDeploymentTargetRange = YES;
         IncludeAsSwiftModuleOnlyArch = NO;
     },
 
@@ -39,8 +39,8 @@
         Type = Architecture;
         Identifier = armv7s;
         Name = "armv7s";
-        DeploymentTargetRange = ( "0", "11" ); // retained for EDM
-        DeprecatedError = YES;
+        DeploymentTargetRange = ( "0", "11" );
+        ErrorOutsideDeploymentTargetRange = YES;
         IncludeAsSwiftModuleOnlyArch = NO;
     },
 
