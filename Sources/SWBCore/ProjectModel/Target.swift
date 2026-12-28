@@ -37,6 +37,10 @@ public final class CustomTask: ProjectModelItem, Sendable {
     public let enableSandboxing: Bool
     public let preparesForIndexing: Bool
     public let alwaysOutOfDate: Bool
+    /// The platforms for which the task runs. An empty set matches all platforms.
+    public let platformFilters: Set<PlatformFilter>
+    /// The build configurations for which the task runs. An empty set matches all build configurations.
+    public let buildConfigurationFilters: Set<BuildConfigurationFilter>
 
     init(_ model: SWBProtocol.CustomTask, _ pifLoader: PIFLoader) {
         self.commandLine = model.commandLine.map { pifLoader.userNamespace.parseString($0) }
@@ -48,6 +52,8 @@ public final class CustomTask: ProjectModelItem, Sendable {
         self.enableSandboxing = model.enableSandboxing
         self.preparesForIndexing = model.preparesForIndexing
         self.alwaysOutOfDate = model.alwaysOutOfDate
+        self.platformFilters = Set(model.platformFilters.map { SWBCore.PlatformFilter($0, pifLoader) })
+        self.buildConfigurationFilters = Set(model.buildConfigurationFilters.map { SWBCore.BuildConfigurationFilter($0) })
     }
 
     init(fromDictionary pifDict: ProjectModelItemPIF, withPIFLoader pifLoader: PIFLoader) throws {
@@ -77,6 +83,13 @@ public final class CustomTask: ProjectModelItem, Sendable {
         self.enableSandboxing = try Self.parseValueForKeyAsBool(PIFKey_CustomTask_enableSandboxing, pifDict: pifDict)
         self.preparesForIndexing = try Self.parseValueForKeyAsBool(PIFKey_CustomTask_preparesForIndexing, pifDict: pifDict)
         self.alwaysOutOfDate = try Self.parseValueForKeyAsBool(PIFKey_CustomTask_alwaysOutOfDate, pifDict: pifDict)
+        // The filters are optional, so that a PIF without them still loads.
+        self.platformFilters = try Set(Self.parseOptionalValueForKeyAsArrayOfProjectModelItems(PIFKey_platformFilters, pifDict: pifDict, pifLoader: pifLoader, construct: {
+            try PlatformFilter(fromDictionary: $0, withPIFLoader: pifLoader)
+        }) ?? [])
+        self.buildConfigurationFilters = try Set(Self.parseOptionalValueForKeyAsArrayOfProjectModelItems(PIFKey_buildConfigurationFilters, pifDict: pifDict, pifLoader: pifLoader, construct: {
+            try BuildConfigurationFilter(fromDictionary: $0)
+        }) ?? [])
     }
 }
 

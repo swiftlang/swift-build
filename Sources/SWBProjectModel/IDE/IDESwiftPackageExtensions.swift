@@ -317,6 +317,12 @@ extension PIF.CustomTask: PIFRepresentable {
         dict[PIFKey_CustomTask_enableSandboxing] = self.enableSandboxing ? "true" : "false"
         dict[PIFKey_CustomTask_preparesForIndexing] = self.preparesForIndexing ? "true" : "false"
         dict[PIFKey_CustomTask_alwaysOutOfDate] = self.alwaysOutOfDate ? "true" : "false"
+        if !platformFilters.isEmpty {
+            dict[PIFKey_platformFilters] = platformFilters.serialize(to: serializer)
+        }
+        if !buildConfigurationFilters.isEmpty {
+            dict[PIFKey_buildConfigurationFilters] = buildConfigurationFilters.serialize(to: serializer)
+        }
         return dict
     }
 }

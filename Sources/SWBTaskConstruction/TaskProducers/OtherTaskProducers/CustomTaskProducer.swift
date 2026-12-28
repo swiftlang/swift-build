@@ -19,7 +19,15 @@ final class CustomTaskProducer: PhasedTaskProducer, TaskProducer {
     func generateTasks() async -> [any PlannedTask] {
         var tasks: [any PlannedTask] = []
 
+        // A task runs only if both its platform filters and its build configuration filters match.
+        let currentPlatformFilter = PlatformFilter(context.settings.globalScope)
+        let currentBuildConfigurationFilter = BuildConfigurationFilter(context.settings.globalScope)
+
         for customTask in context.configuredTarget?.target.customTasks ?? [] {
+            guard currentPlatformFilter.matches(customTask.platformFilters),
+                  currentBuildConfigurationFilter.matches(customTask.buildConfigurationFilters) else {
+                continue
+            }
 
             let commandLine = customTask.commandLine.map { context.settings.globalScope.evaluate($0) }
             var environmentAssignments = await computeScriptEnvironment(.shellScriptPhase, scope: context.settings.globalScope, settings: context.settings, workspaceContext: context.workspaceContext, allDeploymentTargetMacroNames: context.allDeploymentTargetMacroNames())

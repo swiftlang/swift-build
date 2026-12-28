@@ -794,8 +794,12 @@ public enum PIF {
         public let enableSandboxing: Bool
         public let preparesForIndexing: Bool
         public let alwaysOutOfDate: Bool
+        /// The platforms for which the task runs. An empty set matches all platforms.
+        public let platformFilters: Set<PlatformFilter>
+        /// The build configurations for which the task runs. An empty set matches all build configurations.
+        public let buildConfigurationFilters: Set<BuildConfigurationFilter>
 
-        public init(commandLine: [String], environment: [(String, String)], workingDirectory: String?, executionDescription: String, inputFilePaths: [String], outputFilePaths: [String], enableSandboxing: Bool, preparesForIndexing: Bool, alwaysOutOfDate: Bool) {
+        public init(commandLine: [String], environment: [(String, String)], workingDirectory: String?, executionDescription: String, inputFilePaths: [String], outputFilePaths: [String], enableSandboxing: Bool, preparesForIndexing: Bool, alwaysOutOfDate: Bool, platformFilters: Set<PlatformFilter> = [], buildConfigurationFilters: Set<BuildConfigurationFilter> = []) {
             self.commandLine = commandLine
             self.environment = environment
             self.workingDirectory = workingDirectory
@@ -805,6 +809,8 @@ public enum PIF {
             self.enableSandboxing = enableSandboxing
             self.preparesForIndexing = preparesForIndexing
             self.alwaysOutOfDate = alwaysOutOfDate
+            self.platformFilters = platformFilters
+            self.buildConfigurationFilters = buildConfigurationFilters
         }
 
         public init(commandLine: [String], environment: [(String, String)], workingDirectory: String?, executionDescription: String, inputFilePaths: [String], outputFilePaths: [String], enableSandboxing: Bool, preparesForIndexing: Bool) {
@@ -817,6 +823,8 @@ public enum PIF {
             self.enableSandboxing = enableSandboxing
             self.preparesForIndexing = preparesForIndexing
             self.alwaysOutOfDate = false
+            self.platformFilters = []
+            self.buildConfigurationFilters = []
         }
     }
 

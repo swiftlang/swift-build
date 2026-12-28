@@ -43,6 +43,10 @@ extension ProjectModel {
         public var enableSandboxing: Bool
         public var preparesForIndexing: Bool
         public var alwaysOutOfDate: Bool
+        /// The platforms for which the task runs. An empty set matches all platforms.
+        public var platformFilters: Set<PlatformFilter>
+        /// The build configurations for which the task runs. An empty set matches all build configurations.
+        public var buildConfigurationFilters: Set<BuildConfigurationFilter>
 
         public init(
             commandLine: [String],
@@ -53,7 +57,9 @@ extension ProjectModel {
             outputFilePaths: [String],
             enableSandboxing: Bool,
             preparesForIndexing: Bool,
-            alwaysOutOfDate: Bool
+            alwaysOutOfDate: Bool,
+            platformFilters: Set<PlatformFilter> = [],
+            buildConfigurationFilters: Set<BuildConfigurationFilter> = []
         ) {
             self.commandLine = commandLine
             self.environment = environment
@@ -64,6 +70,8 @@ extension ProjectModel {
             self.enableSandboxing = enableSandboxing
             self.preparesForIndexing = preparesForIndexing
             self.alwaysOutOfDate = alwaysOutOfDate
+            self.platformFilters = platformFilters
+            self.buildConfigurationFilters = buildConfigurationFilters
         }
 
         public init(
@@ -85,6 +93,8 @@ extension ProjectModel {
             self.enableSandboxing = enableSandboxing
             self.preparesForIndexing = preparesForIndexing
             self.alwaysOutOfDate = false
+            self.platformFilters = []
+            self.buildConfigurationFilters = []
         }
     }
 }
@@ -107,6 +117,9 @@ extension ProjectModel.CustomTask: Codable {
         self.enableSandboxing = try container.decode(String.self, forKey: .enableSandboxing) == "true"
         self.preparesForIndexing = try container.decode(String.self, forKey: .preparesForIndexing) == "true"
         self.alwaysOutOfDate = (try container.decodeIfPresent(String.self, forKey: .alwaysOutOfDate) ?? "false") == "true"
+        // The filters are optional, so that a PIF without them still decodes.
+        self.platformFilters = try container.decodeIfPresent(Set<ProjectModel.PlatformFilter>.self, forKey: .platformFilters) ?? []
+        self.buildConfigurationFilters = try container.decodeIfPresent(Set<ProjectModel.BuildConfigurationFilter>.self, forKey: .buildConfigurationFilters) ?? []
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -120,6 +133,13 @@ extension ProjectModel.CustomTask: Codable {
         try container.encode(self.enableSandboxing ? "true" : "false", forKey: .enableSandboxing)
         try container.encode(self.preparesForIndexing ? "true" : "false", forKey: .preparesForIndexing)
         try container.encode(self.alwaysOutOfDate ? "true" : "false", forKey: .alwaysOutOfDate)
+        // Encode the filters only when they are set, so that the PIF of an unfiltered task does not change.
+        if !self.platformFilters.isEmpty {
+            try container.encode(self.platformFilters.sorted(), forKey: .platformFilters)
+        }
+        if !self.buildConfigurationFilters.isEmpty {
+            try container.encode(self.buildConfigurationFilters.sorted(), forKey: .buildConfigurationFilters)
+        }
     }
 
     enum CodingKeys: String, CodingKey {
@@ -132,5 +152,7 @@ extension ProjectModel.CustomTask: Codable {
         case enableSandboxing
         case preparesForIndexing
         case alwaysOutOfDate
+        case platformFilters
+        case buildConfigurationFilters
     }
 }

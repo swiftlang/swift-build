@@ -13,6 +13,8 @@
 import Testing
 import SWBTestSupport
 import SWBCore
+import struct SWBProtocol.BuildConfigurationFilter
+import struct SWBProtocol.PlatformFilter
 @_spi(Testing) import SWBUtil
 
 @Suite
@@ -519,6 +521,105 @@ fileprivate struct CustomTaskConstructionTests: CoreBasedTests {
                 #expect(task.execDescription == "My Custom Task 3")
                 results.checkTaskFollows(task, .matchRulePattern(["CustomTask", "My Custom Task", .any]))
             }
+        }
+    }
+
+    /// Creates a custom task with the given description and filters.
+    private func filteredTask(_ description: String, platformFilters: Set<PlatformFilter> = [], buildConfigurationFilters: Set<BuildConfigurationFilter> = []) -> TestCustomTask {
+        TestCustomTask(
+            // A unique command line gives each task a unique signature.
+            commandLine: ["tool", description],
+            environment: [:],
+            workingDirectory: Path.root.join("working/directory").str,
+            executionDescription: description,
+            inputs: [],
+            outputs: [],
+            enableSandboxing: false,
+            preparesForIndexing: false,
+            platformFilters: platformFilters,
+            buildConfigurationFilters: buildConfigurationFilters
+        )
+    }
+
+    /// Creates a project with one framework target that has the given custom tasks.
+    private func projectWithCustomTasks(_ customTasks: [TestCustomTask]) -> TestProject {
+        let buildSettings = [
+            "GENERATE_INFOPLIST_FILE": "YES",
+            "PRODUCT_NAME": "$(TARGET_NAME)",
+            "SDKROOT": "auto",
+            "SUPPORTED_PLATFORMS": "$(AVAILABLE_PLATFORMS)",
+        ]
+        return TestProject(
+            "aProject",
+            groupTree: TestGroup("SomeFiles", path: "Sources", children: [TestFile("main.c")]),
+            buildConfigurations: [
+                TestBuildConfiguration("Debug", buildSettings: buildSettings),
+                TestBuildConfiguration("Release", buildSettings: buildSettings),
+            ],
+            targets: [
+                TestStandardTarget(
+                    "CoreFoo", type: .framework,
+                    buildPhases: [TestSourcesBuildPhase(["main.c"])],
+                    customTasks: customTasks
+                ),
+            ]
+        )
+    }
+
+    @Test(.requireSDKs(.host))
+    func customTasksWithBuildConfigurationFilters() async throws {
+        let testProject = projectWithCustomTasks([
+            filteredTask("Unfiltered Task"),
+            filteredTask("Debug Task", buildConfigurationFilters: BuildConfigurationFilter.debugFilters),
+            filteredTask("Release Task", buildConfigurationFilters: BuildConfigurationFilter.releaseFilters),
+        ])
+        let tester = try await TaskConstructionTester(getCore(), testProject)
+
+        await tester.checkBuild(BuildParameters(configuration: "Debug"), runDestination: .host) { results in
+            results.checkNoDiagnostics()
+            results.checkTask(.matchRulePattern(["CustomTask", "Unfiltered Task", .any])) { _ in }
+            results.checkTask(.matchRulePattern(["CustomTask", "Debug Task", .any])) { _ in }
+            results.checkNoTask(.matchRulePattern(["CustomTask", "Release Task", .any]))
+        }
+
+        await tester.checkBuild(BuildParameters(configuration: "Release"), runDestination: .host) { results in
+            results.checkNoDiagnostics()
+            results.checkTask(.matchRulePattern(["CustomTask", "Unfiltered Task", .any])) { _ in }
+            results.checkTask(.matchRulePattern(["CustomTask", "Release Task", .any])) { _ in }
+            results.checkNoTask(.matchRulePattern(["CustomTask", "Debug Task", .any]))
+        }
+    }
+
+    @Test(.requireSDKs(.host))
+    func customTaskWithUnmatchedPlatformFilter() async throws {
+        let testProject = projectWithCustomTasks([
+            filteredTask("Unfiltered Task"),
+            filteredTask("Unknown Platform Task", platformFilters: [PlatformFilter(platform: "unknown", environment: "unknown")]),
+        ])
+        let tester = try await TaskConstructionTester(getCore(), testProject)
+
+        await tester.checkBuild(runDestination: .host) { results in
+            results.checkNoDiagnostics()
+            results.checkTask(.matchRulePattern(["CustomTask", "Unfiltered Task", .any])) { _ in }
+            results.checkNoTask(.matchRulePattern(["CustomTask", "Unknown Platform Task", .any]))
+        }
+    }
+
+    @Test(.requireSDKs(.macOS))
+    func customTasksWithPlatformFilters() async throws {
+        let testProject = projectWithCustomTasks([
+            filteredTask("macOS Task", platformFilters: PlatformFilter.macOSFilters),
+            filteredTask("Linux Task", platformFilters: PlatformFilter.linuxFilters),
+            filteredTask("macOS Release Task", platformFilters: PlatformFilter.macOSFilters, buildConfigurationFilters: BuildConfigurationFilter.releaseFilters),
+        ])
+        let tester = try await TaskConstructionTester(getCore(), testProject)
+
+        await tester.checkBuild(BuildParameters(configuration: "Debug"), runDestination: .macOS) { results in
+            results.checkNoDiagnostics()
+            results.checkTask(.matchRulePattern(["CustomTask", "macOS Task", .any])) { _ in }
+            results.checkNoTask(.matchRulePattern(["CustomTask", "Linux Task", .any]))
+            // Both filters must match. The platform matches, but the build configuration does not.
+            results.checkNoTask(.matchRulePattern(["CustomTask", "macOS Release Task", .any]))
         }
     }
 }

@@ -22,8 +22,12 @@ public struct CustomTask: SerializableCodable, Sendable {
     public let enableSandboxing: Bool
     public let preparesForIndexing: Bool
     public let alwaysOutOfDate: Bool
+    /// The platforms for which the task runs. An empty set matches all platforms.
+    public let platformFilters: Set<PlatformFilter>
+    /// The build configurations for which the task runs. An empty set matches all build configurations.
+    public let buildConfigurationFilters: Set<BuildConfigurationFilter>
 
-    public init(commandLine: [MacroExpressionSource], environment: [(MacroExpressionSource, MacroExpressionSource)], workingDirectory: MacroExpressionSource, executionDescription: MacroExpressionSource, inputFilePaths: [MacroExpressionSource], outputFilePaths: [MacroExpressionSource], enableSandboxing: Bool, preparesForIndexing: Bool, alwaysOutOfDate: Bool) {
+    public init(commandLine: [MacroExpressionSource], environment: [(MacroExpressionSource, MacroExpressionSource)], workingDirectory: MacroExpressionSource, executionDescription: MacroExpressionSource, inputFilePaths: [MacroExpressionSource], outputFilePaths: [MacroExpressionSource], enableSandboxing: Bool, preparesForIndexing: Bool, alwaysOutOfDate: Bool, platformFilters: Set<PlatformFilter> = [], buildConfigurationFilters: Set<BuildConfigurationFilter> = []) {
         self.commandLine = commandLine
         self.environment = environment
         self.workingDirectory = workingDirectory
@@ -33,6 +37,8 @@ public struct CustomTask: SerializableCodable, Sendable {
         self.enableSandboxing = enableSandboxing
         self.preparesForIndexing = preparesForIndexing
         self.alwaysOutOfDate = alwaysOutOfDate
+        self.platformFilters = platformFilters
+        self.buildConfigurationFilters = buildConfigurationFilters
     }
 
     public init(commandLine: [MacroExpressionSource], environment: [(MacroExpressionSource, MacroExpressionSource)], workingDirectory: MacroExpressionSource, executionDescription: MacroExpressionSource, inputFilePaths: [MacroExpressionSource], outputFilePaths: [MacroExpressionSource], enableSandboxing: Bool, preparesForIndexing: Bool) {
@@ -45,6 +51,8 @@ public struct CustomTask: SerializableCodable, Sendable {
         self.enableSandboxing = enableSandboxing
         self.preparesForIndexing = preparesForIndexing
         self.alwaysOutOfDate = false
+        self.platformFilters = []
+        self.buildConfigurationFilters = []
     }
 
     enum CodingKeys: CodingKey {
@@ -58,6 +66,8 @@ public struct CustomTask: SerializableCodable, Sendable {
         case enableSandboxing
         case preparesForIndexing
         case alwaysOutOfDate
+        case platformFilters
+        case buildConfigurationFilters
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -72,6 +82,8 @@ public struct CustomTask: SerializableCodable, Sendable {
         try container.encode(enableSandboxing, forKey: .enableSandboxing)
         try container.encode(preparesForIndexing, forKey: .preparesForIndexing)
         try container.encode(alwaysOutOfDate, forKey: .alwaysOutOfDate)
+        try container.encode(platformFilters.sorted(), forKey: .platformFilters)
+        try container.encode(buildConfigurationFilters.sorted(), forKey: .buildConfigurationFilters)
     }
 
     public init(from decoder: any Decoder) throws {
@@ -87,6 +99,9 @@ public struct CustomTask: SerializableCodable, Sendable {
         self.enableSandboxing = try container.decode(Bool.self, forKey: .enableSandboxing)
         self.preparesForIndexing = try container.decode(Bool.self, forKey: .preparesForIndexing)
         self.alwaysOutOfDate = try container.decodeIfPresent(Bool.self, forKey: .alwaysOutOfDate) ?? false
+        // The filters are optional, so that data from clients without filter support still decodes.
+        self.platformFilters = try container.decodeIfPresent(Set<PlatformFilter>.self, forKey: .platformFilters) ?? []
+        self.buildConfigurationFilters = try container.decodeIfPresent(Set<BuildConfigurationFilter>.self, forKey: .buildConfigurationFilters) ?? []
     }
 }
 

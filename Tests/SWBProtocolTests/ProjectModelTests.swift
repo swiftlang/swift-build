@@ -13,6 +13,7 @@
 import SWBProtocol
 import SWBUtil
 import Testing
+import Foundation
 
 /// Test that we are generating the expected errors for invalid/unexpected type codes when serializing various types.
 @Suite fileprivate struct SWBProtocolUnexpectedTypecodeTests {
@@ -154,5 +155,45 @@ import Testing
         #expect(buildFile.guid == "build-file-guid")
         #expect(buildFile.shouldWarnIfNoRuleToProcess)
         #expect(buildFile.buildConfigurationFilters.isEmpty)
+    }
+}
+
+@Suite fileprivate struct SWBProtocolCustomTaskTests {
+    private func makeTask(platformFilters: Set<PlatformFilter> = [], buildConfigurationFilters: Set<BuildConfigurationFilter> = []) -> CustomTask {
+        CustomTask(
+            commandLine: [.string("tool")],
+            environment: [],
+            workingDirectory: .string("/tmp"),
+            executionDescription: .string("My Custom Task"),
+            inputFilePaths: [],
+            outputFilePaths: [],
+            enableSandboxing: false,
+            preparesForIndexing: false,
+            alwaysOutOfDate: false,
+            platformFilters: platformFilters,
+            buildConfigurationFilters: buildConfigurationFilters
+        )
+    }
+
+    @Test func filtersRoundTrip() throws {
+        let task = makeTask(
+            platformFilters: [PlatformFilter(platform: "macos"), PlatformFilter(platform: "linux", environment: "gnu")],
+            buildConfigurationFilters: [BuildConfigurationFilter(buildConfiguration: "Debug")]
+        )
+        let decoded = try JSONDecoder().decode(CustomTask.self, from: JSONEncoder().encode(task))
+        #expect(decoded.platformFilters == task.platformFilters)
+        #expect(decoded.buildConfigurationFilters == task.buildConfigurationFilters)
+    }
+
+    @Test func decodesWithoutFilters() throws {
+        // Remove the filter keys, as in data from a client without filter support.
+        let data = try JSONEncoder().encode(makeTask(platformFilters: [PlatformFilter(platform: "macos")]))
+        var object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        object["platformFilters"] = nil
+        object["buildConfigurationFilters"] = nil
+
+        let decoded = try JSONDecoder().decode(CustomTask.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(decoded.platformFilters.isEmpty)
+        #expect(decoded.buildConfigurationFilters.isEmpty)
     }
 }

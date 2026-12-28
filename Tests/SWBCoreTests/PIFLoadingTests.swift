@@ -927,6 +927,55 @@ private final class ProjectModelItemClass: ProjectModelItem {
         #expect(id == "some-target-guid")
     }
 
+    /// Check custom tasks with and without platform and build configuration filters.
+    @Test
+    func loadingCustomTaskFilters() throws {
+        func customTaskPIF(_ description: String, filters: [String: PropertyListItem] = [:]) -> PropertyListItem {
+            var task: [String: PropertyListItem] = [
+                "commandLine": .plArray([.plString("tool"), .plString(description)]),
+                "environment": [],
+                "executionDescription": .plString(description),
+                "inputFilePaths": [],
+                "outputFilePaths": [],
+                "enableSandboxing": "false",
+                "preparesForIndexing": "true",
+                "alwaysOutOfDate": "false",
+            ]
+            task.merge(filters) { $1 }
+            return .plDict(task)
+        }
+        let targetPIF: [String: PropertyListItem] = [
+            "guid": "target-guid",
+            "name": "Target",
+            "buildConfigurations": .plArray([.plDict(["guid": "configuration-guid", "name": "Debug", "buildSettings": [:]])]),
+            "buildPhases": [],
+            "buildRules": [],
+            "dependencies": [],
+            "productTypeIdentifier": "com.apple.product-type.tool",
+            "productReference": .plDict(["guid": "product-guid", "type": "product", "name": "Target"]),
+            "customTasks": .plArray([
+                // A PIF from a client without filter support has no filter keys.
+                customTaskPIF("Unfiltered Task"),
+                customTaskPIF("Filtered Task", filters: [
+                    "platformFilters": [["platform": "macos"], ["platform": "linux", "environment": "gnu"]],
+                    "buildConfigurationFilters": [["buildConfiguration": "Release"]],
+                ]),
+            ]),
+        ]
+
+        let target = try StandardTarget(fromDictionary: targetPIF, signature: "mock", withPIFLoader: pifLoader)
+
+        let tasks = Dictionary(uniqueKeysWithValues: target.customTasks.map { ($0.executionDescription.stringRep, $0) })
+        let unfiltered = try #require(tasks["Unfiltered Task"])
+        #expect(unfiltered.platformFilters.isEmpty)
+        #expect(unfiltered.buildConfigurationFilters.isEmpty)
+
+        let filtered = try #require(tasks["Filtered Task"])
+        #expect(Set(filtered.platformFilters.map(\.platform)) == ["macos", "linux"])
+        #expect(filtered.platformFilters.contains { $0.platform == "linux" && $0.environment == "gnu" })
+        #expect(filtered.buildConfigurationFilters.map(\.buildConfiguration) == ["Release"])
+    }
+
     @Test
     func loadingBuildPhase() throws {
         do {
