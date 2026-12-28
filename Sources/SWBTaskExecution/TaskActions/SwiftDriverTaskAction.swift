@@ -78,6 +78,10 @@ final public class SwiftDriverTaskAction: TaskAction, BuildValueValidatingTaskAc
             return .failed
         }
 
+        // The prescan key doesn't describe the state left by earlier builds, so once this build directory has been planned, plans are neither replayed into it nor stored from it. A clean build removes the marker.
+        let prescanPlannedMarkerPath = driverPayload.enablePrescanCaching ? driverPayload.tempDirPath.join("\(driverPayload.outputPrefix).prescan-planned") : nil
+        let isRebuild = prescanPlannedMarkerPath.map { executionDelegate.fs.exists($0) } ?? false
+
         func planBuild() async throws -> Bool {
             let environment: [String: String]
             if let executionEnvironment = executionDelegate.environment {
@@ -98,7 +102,7 @@ final public class SwiftDriverTaskAction: TaskAction, BuildValueValidatingTaskAc
                 }
             }
 
-            if let casOpts = driverPayload.casOptions, driverPayload.enablePrescanCaching {
+            if !isRebuild, let casOpts = driverPayload.casOptions, driverPayload.enablePrescanCaching {
                 guard let planSignatureID else {
                     throw StubError.error("expected to have computed the signature already")
                 }
@@ -167,20 +171,16 @@ final public class SwiftDriverTaskAction: TaskAction, BuildValueValidatingTaskAc
             return success
         }
 
-        // FIXME: Prescan caching doesn't support rebuilds yet. Until it does, mark that planning happened and
-        // reject subsequent planning in the same build directory; a clean build removes the marker.
-        let prescanPlannedMarkerPath = driverPayload.enablePrescanCaching ? driverPayload.tempDirPath.join("\(driverPayload.outputPrefix).prescan-planned") : nil
-        if let prescanPlannedMarkerPath, executionDelegate.fs.exists(prescanPlannedMarkerPath) {
-            outputDelegate.error("\(BuiltinMacros.SWIFT_ENABLE_PRESCAN_CACHING.name) does not support rebuilds yet, clean the build folder and build again")
-            return .failed
-        }
-
         do {
             let success = try await planBuild()
             guard success else { return .failed }
             if let prescanPlannedMarkerPath {
-                try executionDelegate.fs.createDirectory(prescanPlannedMarkerPath.dirname, recursive: true)
-                try executionDelegate.fs.write(prescanPlannedMarkerPath, contents: ByteString())
+                if isRebuild {
+                    try dependencyGraph.queryPlannedBuild(for: driverPayload.uniqueID).preventStoring()
+                } else {
+                    try executionDelegate.fs.createDirectory(prescanPlannedMarkerPath.dirname, recursive: true)
+                    try executionDelegate.fs.write(prescanPlannedMarkerPath, contents: ByteString())
+                }
             }
         } catch {
             outputDelegate.error(error.localizedDescription)
