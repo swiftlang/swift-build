@@ -130,6 +130,7 @@ fileprivate struct PreviewsTaskConstructionTests: CoreBasedTests {
                             "DEBUG_INFORMATION_FORMAT": "dwarf-with-dsym",
                             "LD_RUNPATH_SEARCH_PATHS": "@executable_path/../Frameworks2",
                             "MACOSX_DEPLOYMENT_TARGET": "26.0",
+                            "LD_GENERATE_MAP_FILE": "YES",
                         ]),
                     ],
                     buildPhases: [
@@ -159,6 +160,10 @@ fileprivate struct PreviewsTaskConstructionTests: CoreBasedTests {
 
                 results.checkTask(.matchRule(["Ld", "/tmp/Test/ProjectName/build/ProjectName.build/Debug/TargetName.build/Objects-normal/\(arch)/Binary/__preview.dylib", "normal", arch])) { task in
                     task.checkCommandLineContainsUninterrupted(["-install_name", "@rpath/TargetName.debug.dylib"])
+
+                    // The files the linker writes on the side belong to the preview dylib link, which can run at the same time.
+                    task.checkCommandLineDoesNotContain("-dependency_info")
+                    task.checkCommandLineDoesNotContain("-map")
                 }
 
                 // Preview dylib
@@ -168,6 +173,9 @@ fileprivate struct PreviewsTaskConstructionTests: CoreBasedTests {
                     task.checkCommandLineContains(["-filelist"])
                     task.checkCommandLineContainsUninterrupted(["-install_name", "@rpath/TargetName.debug.dylib"])
                     task.checkInputs(contain: [.path("/tmp/Test/ProjectName/build/ProjectName.build/Debug/TargetName.build/Objects-normal/\(arch)/File1.o")])
+
+                    task.checkCommandLineContainsUninterrupted(["-Xlinker", "-dependency_info", "-Xlinker", "/tmp/Test/ProjectName/build/ProjectName.build/Debug/TargetName.build/Objects-normal/\(arch)/TargetName_dependency_info.dat"])
+                    task.checkCommandLineContainsUninterrupted(["-Xlinker", "-map", "-Xlinker", "/tmp/Test/ProjectName/build/ProjectName.build/Debug/TargetName.build/TargetName-LinkMap-normal-\(arch).txt"])
 
                     // The dylib should have the rpaths the app would usually get
                     task.checkCommandLineContainsUninterrupted(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks2"])
@@ -266,6 +274,10 @@ fileprivate struct PreviewsTaskConstructionTests: CoreBasedTests {
 
                     // The shim should have an rpath to @executable_path, so that it can find the preview lib
                     task.checkCommandLineContainsUninterrupted(["-Xlinker", "-rpath", "-Xlinker", "@executable_path"])
+
+                    // The shim must not overwrite the side outputs of the preview dylib link
+                    task.checkCommandLineDoesNotContain("-dependency_info")
+                    task.checkCommandLineDoesNotContain("-map")
 
                     // The shim should not get LD_LTO_OBJECT_FILE
                     task.checkCommandLineNoMatch([.anySequence, .equal("-object_path_lto"), .anySequence])

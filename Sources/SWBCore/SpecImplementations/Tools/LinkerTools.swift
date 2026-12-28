@@ -1042,6 +1042,9 @@ public final class LdLinkerSpec : GenericLinkerSpec, SpecIdentifierType, @unchec
                 return cbc.scope.namespace.parseLiteralString("")
             case BuiltinMacros.LD_DEPENDENCY_INFO_FILE:
                 return cbc.scope.namespace.parseLiteralString("")
+            case BuiltinMacros.LD_GENERATE_MAP_FILE:
+                // The map file path belongs to the preview dylib, which holds the target's code.
+                return cbc.scope.namespace.parseLiteralString("NO")
             default:
                 return nil
             }
@@ -1126,6 +1129,11 @@ public final class LdLinkerSpec : GenericLinkerSpec, SpecIdentifierType, @unchec
                 return cbc.scope.namespace.parseLiteralString(computedInstallName)
             case BuiltinMacros.MACH_O_TYPE:
                 return cbc.scope.namespace.parseLiteralString("mh_dylib")
+            case BuiltinMacros.LD_DEPENDENCY_INFO_FILE:
+                // This link can run at the same time as the preview dylib link, which owns the default path, and nothing reads the dependencies of an empty dylib.
+                return cbc.scope.namespace.parseLiteralString("")
+            case BuiltinMacros.LD_GENERATE_MAP_FILE:
+                return cbc.scope.namespace.parseLiteralString("NO")
             case BuiltinMacros.__INPUT_FILE_LIST_PATH__,
                 BuiltinMacros.ALL_OTHER_LDFLAGS,
                 BuiltinMacros.OTHER_LDFLAGS,

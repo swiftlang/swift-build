@@ -883,6 +883,7 @@ public final class BuiltinMacros {
     public static let LDPLUSPLUS = BuiltinMacros.declareStringMacro("LDPLUSPLUS")
     public static let LD_CLIENT_NAME = BuiltinMacros.declareStringMacro("LD_CLIENT_NAME")
     public static let LD_DEPENDENCY_INFO_FILE = BuiltinMacros.declarePathMacro("LD_DEPENDENCY_INFO_FILE")
+    public static let LD_GENERATE_MAP_FILE = BuiltinMacros.declareBooleanMacro("LD_GENERATE_MAP_FILE")
     public static let LD_DYLIB_INSTALL_NAME = BuiltinMacros.declareStringMacro("LD_DYLIB_INSTALL_NAME")
     public static let LD_ENTRY_POINT = BuiltinMacros.declareStringMacro("LD_ENTRY_POINT")
     public static let LD_EXPORT_SYMBOLS = BuiltinMacros.declareBooleanMacro("LD_EXPORT_SYMBOLS")
@@ -2095,6 +2096,7 @@ public final class BuiltinMacros {
         LDPLUSPLUS,
         LD_CLIENT_NAME,
         LD_DEPENDENCY_INFO_FILE,
+        LD_GENERATE_MAP_FILE,
         LD_DYLIB_INSTALL_NAME,
         LD_ENTRY_POINT,
         LD_ENTITLEMENTS_SECTION,
