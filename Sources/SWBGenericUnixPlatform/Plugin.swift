@@ -122,6 +122,9 @@ struct GenericUnixPlatformInfoExtension: PlatformInfoExtension {
                 "FamilyName": .plString("Static Linux"),
                 "FamilyIdentifier": .plString("staticlinux"),
                 "IsDeploymentPlatform": .plString("YES"),
+                "DefaultProperties": .plDict([
+                    "TESTABILITY_EXPORTS_GLOBAL_SYMBOLS": .plString("NO"),
+                ]),
             ])
         )
         return platforms
