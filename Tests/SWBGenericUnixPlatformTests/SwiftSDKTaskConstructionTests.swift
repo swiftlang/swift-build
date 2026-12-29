@@ -35,6 +35,7 @@ fileprivate struct GenericUnixSwiftSDKTaskConstructionTests: CoreBasedTests {
                     children: [
                         TestFile("SourceFile.c"),
                         TestFile("SwiftFile.swift"),
+                        TestFile("main.swift"),
                     ]),
                 targets: [
                     TestStandardTarget(
@@ -61,6 +62,21 @@ fileprivate struct GenericUnixSwiftSDKTaskConstructionTests: CoreBasedTests {
                                 TestBuildFile("SwiftFile.swift"),
                             ]),
                         ]),
+                    TestStandardTarget(
+                        "MyTool",
+                        type: .commandLineTool,
+                        buildConfigurations: [
+                            TestBuildConfiguration("Debug", buildSettings: [
+                                "PRODUCT_NAME": "$(TARGET_NAME)",
+                                "SDKROOT": "auto",
+                                "SUPPORTED_PLATFORMS": "$(AVAILABLE_PLATFORMS)",
+                                "SWIFT_EXEC": swiftCompilerPath.str,
+                                "SWIFT_VERSION": swiftVersion,
+                                "ENABLE_TESTABILITY": "YES",
+                                "LINKER_DRIVER": "swiftc",
+                            ]),
+                        ],
+                        buildPhases: [TestSourcesBuildPhase([TestBuildFile("main.swift")])]),
                 ])
             // Use a dedicated core for this test so the SDKs it registers do not impact other tests
             let core = try await Self.makeCore()
@@ -134,6 +150,14 @@ fileprivate struct GenericUnixSwiftSDKTaskConstructionTests: CoreBasedTests {
                 }
 
                 // Check there are no diagnostics.
+                results.checkNoDiagnostics()
+            }
+
+            await tester.checkBuild(parameters, runDestination: nil, targetName: "MyTool", fs: localFS) { results in
+                results.checkTask(.matchTargetName("MyTool"), .matchRuleType("Ld")) { task in
+                    task.checkCommandLineContains(["-static-executable"])
+                    task.checkCommandLineDoesNotContain("-rdynamic")
+                }
                 results.checkNoDiagnostics()
             }
         }
