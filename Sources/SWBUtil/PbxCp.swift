@@ -593,6 +593,14 @@ public enum CopyFileType: String, CaseIterable, Sendable, ExpressibleByArgument 
     case binary
 }
 
+/// The flags to pass to the `strip` tool of the host by default.
+#if canImport(Darwin)
+    fileprivate let defaultStripFlags = "-S -no_atom_info"
+#else
+    // Only Apple's `strip` supports `-no_atom_info`.
+    fileprivate let defaultStripFlags = "-S"
+#endif
+
 struct CopyOptions: AsyncParsableCommand {
     static let _commandName: String = "builtin-copy"
 
@@ -626,8 +634,8 @@ struct CopyOptions: AsyncParsableCommand {
     @Option(name: .customLong("strip-tool", withSingleDash: true), help: "path to strip tool; defaults to /usr/bin/strip")
     var stripTool = Path("/usr/bin/strip")
 
-    @Option(name: .customLong("strip-flags", withSingleDash: true), help: "flags to pass to strip tool; defaults to -S -no_atom_info")
-    var stripFlags: String = "-S -no_atom_info"
+    @Option(name: .customLong("strip-flags", withSingleDash: true), help: "flags to pass to strip tool; defaults to \(defaultStripFlags)")
+    var stripFlags: String = defaultStripFlags
 
     @Flag(name: .customLong("strip-deterministic", withSingleDash: true), help: "runs the strip tool in deterministic (-D) mode")
     var stripDeterministic: Bool = false
