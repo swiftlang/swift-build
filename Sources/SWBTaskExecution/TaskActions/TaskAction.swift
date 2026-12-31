@@ -122,6 +122,16 @@ open class TaskAction: PlannedTaskAction, PolymorphicSerializable
         fatalError("This method is a subclass responsibility")
     }
 
+    /// Processes spawned by a task action use their own process delegate, bypassing the dependency edits in BuildOperation.commandProcessFinished.
+    func adjustDependencyFiles(for task: any ExecutableTask, executionDelegate: any TaskExecutionDelegate, outputDelegate: any TaskOutputDelegate) {
+        guard let files = task.dependencyData, let spec = task.type as? CommandLineToolSpec else { return }
+        do {
+            try spec.adjust(dependencyFiles: files, for: task, fs: executionDelegate.fs)
+        } catch {
+            outputDelegate.emitWarning("Unable to perform dependency info modifications: \(error)")
+        }
+    }
+
     open var shouldExecuteDetached: Bool {
         return false
     }

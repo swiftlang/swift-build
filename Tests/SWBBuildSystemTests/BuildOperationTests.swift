@@ -5588,8 +5588,8 @@ That command depends on command in Target 'agg2' (project \'aProject\'): script 
 
     // Tests that when installing, we end up setting the correct library in the dependencies of the link action.
     // rdar://58021911 for more info.
-    @Test(.requireSDKs(.macOS))
-    func linkingAgainstSymlinks() async throws {
+    @Test(.requireSDKs(.macOS), arguments: [false, true])
+    func linkingAgainstSymlinks(allowsExternalToolExecution: Bool) async throws {
         try await withTemporaryDirectory { tmpDirPath async throws -> Void in
             let SRCROOT = tmpDirPath.join("Test")
 
@@ -5639,6 +5639,7 @@ That command depends on command in Target 'agg2' (project \'aProject\'): script 
                 ])
 
             let tester = try await BuildOperationTester(getCore(), testProject, simulated: false)
+            tester.userPreferences = tester.userPreferences.with(allowsExternalToolExecution: allowsExternalToolExecution)
             let mainFile = SRCROOT.join("main.c")
             let sharedFile = SRCROOT.join("shared.c")
 
@@ -6029,8 +6030,8 @@ That command depends on command in Target 'agg2' (project \'aProject\'): script 
         }
     }
 
-    @Test(.requireSDKs(.macOS))
-    func deeplyLinkedStaticLibraryIncrementalBuildForInstallBuilds() async throws {
+    @Test(.requireSDKs(.macOS), arguments: [false, true])
+    func deeplyLinkedStaticLibraryIncrementalBuildForInstallBuilds(allowsExternalToolExecution: Bool) async throws {
         try await withTemporaryDirectory { tmpDirPath async throws -> Void in
             let testWorkspace = TestWorkspace(
                 "Test",
@@ -6082,6 +6083,7 @@ That command depends on command in Target 'agg2' (project \'aProject\'): script 
                         ])])
 
             let tester = try await BuildOperationTester(getCore(), testWorkspace, simulated: false)
+            tester.userPreferences = tester.userPreferences.with(allowsExternalToolExecution: allowsExternalToolExecution)
 
             let SRCROOT = testWorkspace.sourceRoot.str
             let buildDirectory = testWorkspace.sourceRoot.join("aProject/build").str

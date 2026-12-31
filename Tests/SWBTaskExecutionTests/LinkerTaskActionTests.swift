@@ -46,6 +46,23 @@ fileprivate struct LinkerTaskActionTests {
     }
 
     @Test
+    func deferredDependencyInfoInvalidatesUnadjustedSignatures() {
+        let action = DeferredExecutionTaskAction()
+        let delegate = MockExecutionDelegate()
+        let path = Path.root.join("dependencies")
+        func task(_ style: DependencyDataStyle) -> SWBTaskExecution.Task {
+            var builder = PlannedTaskBuilder(type: mockTaskType, ruleInfo: ["Ld"], commandLine: [.literal("ld")], deps: style)
+            return Task(&builder)
+        }
+
+        let link = task(.dependencyInfo(path))
+        #expect(action.getSignature(link, executionDelegate: delegate) != action.defaultSignature(for: link))
+
+        let makefile = task(.makefile(path))
+        #expect(action.getSignature(makefile, executionDelegate: delegate) == action.defaultSignature(for: makefile))
+    }
+
+    @Test
     func deduplicatesAddASTPathsAcrossResponseFiles() throws {
         let fs = MockExecutionDelegate().fs
         let respA = Path.root.join("mods").join("A-linker-args.resp")
