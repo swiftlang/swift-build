@@ -11,7 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 public import SWBCore
-import SWBUtil
+public import SWBUtil
 public import SWBLLBuild
 import Foundation
 import SWBProtocol
@@ -19,6 +19,13 @@ import SWBProtocol
 public final class DeferredExecutionTaskAction: TaskAction {
     public override class var toolIdentifier: String {
         "deferrable-shell-task"
+    }
+
+    public override func getSignature(_ task: any ExecutableTask, executionDelegate: any TaskExecutionDelegate) -> ByteString {
+        let signature = super.getSignature(task, executionDelegate: executionDelegate)
+        // A cached result may track only the symlink. Re-run once to discover its target even when the command line is unchanged.
+        guard case .dependencyInfo? = task.dependencyData else { return signature }
+        return signature + ByteString(encodingAsUTF8: "adjust-dependency-info")
     }
 
     public override func performTaskAction(_ task: any ExecutableTask, dynamicExecutionDelegate: any DynamicTaskExecutionDelegate, executionDelegate: any TaskExecutionDelegate, clientDelegate: any TaskExecutionClientDelegate, outputDelegate: any TaskOutputDelegate) async -> CommandResult {
@@ -33,7 +40,11 @@ public final class DeferredExecutionTaskAction: TaskAction {
             outputDelegate.error(error)
             return .failed
         }
-        return processDelegate.commandResult ?? .failed
+        let result = processDelegate.commandResult ?? .failed
+        if result == .succeeded {
+            adjustDependencyFiles(for: task, executionDelegate: executionDelegate, outputDelegate: outputDelegate)
+        }
+        return result
     }
 }
 

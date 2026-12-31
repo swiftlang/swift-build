@@ -232,13 +232,7 @@ public final class LinkerTaskAction: TaskAction {
             }
 
             if success {
-                if let spec = task.type as? CommandLineToolSpec, let files = task.dependencyData {
-                    do {
-                        try spec.adjust(dependencyFiles: files, for: task, fs: executionDelegate.fs)
-                    } catch {
-                        outputDelegate.emitWarning("Unable to perform dependency info modifications: \(error)")
-                    }
-                }
+                adjustDependencyFiles(for: task, executionDelegate: executionDelegate, outputDelegate: outputDelegate)
             }
 
             return success ? .succeeded : .failed
