@@ -23,6 +23,13 @@ import SystemPackage
 
 @Suite
 fileprivate struct PBXCpTests {
+    /// The flags which are passed to the `strip` tool by default.
+    #if canImport(Darwin)
+        private let defaultStripFlags = "-S -no_atom_info"
+    #else
+        private let defaultStripFlags = "-S"
+    #endif
+
     @Test
     func usage() async {
         let result = await pbxcp(["builtin-copy", "--help"], cwd: Path("/"))
@@ -407,8 +414,26 @@ fileprivate struct PBXCpTests {
                 #expect(result.success == true)
                 #expect(result.output == (
                     "copying src/...\n" +
-                    "echo -S -no_atom_info \(src.join("fake-bin").str) -o \(dst.join("fake-bin").str)\n"))
+                    "echo \(defaultStripFlags) \(src.join("fake-bin").str) -o \(dst.join("fake-bin").str)\n"))
             }
+        }
+    }
+
+    /// Check that the `strip` of the host accepts the flags we pass by default.
+    @Test(.requireHostOS(.linux))
+    func stripStaticLibrary() async throws {
+        try await withTemporaryDirectory { tmp in
+            let src = tmp.join("libEmpty.a")
+            let dst = tmp.join("dst")
+            let fs = localFS
+
+            try fs.createDirectory(dst)
+            // An archive without members.
+            try fs.write(src, contents: "!<arch>\n")
+
+            let result = await pbxcp(["builtin-copy", "-strip-unsigned-binaries", "-strip-deterministic", "-strip-tool", "/usr/bin/strip", src.str, dst.str], cwd: Path("/"))
+            #expect(result.success == true, "\(result.output)")
+            #expect(fs.exists(dst.join("libEmpty.a")))
         }
     }
 
@@ -431,7 +456,7 @@ fileprivate struct PBXCpTests {
                 #expect(result.success == true)
                 #expect(result.output == (
                     "copying src/...\n" +
-                    "echo -S -no_atom_info \(src.join("fake-bin").str) -o \(dst.join("fake-bin").str)\n"))
+                    "echo \(defaultStripFlags) \(src.join("fake-bin").str) -o \(dst.join("fake-bin").str)\n"))
             }
 
             do {
@@ -440,7 +465,7 @@ fileprivate struct PBXCpTests {
                 #expect(result.success == true)
                 #expect(result.output == (
                     "copying src/...\n" +
-                    "echo -S -no_atom_info \(src.join("fake-bin").str) -o \(dst.join("fake-bin").str)\n"))
+                    "echo \(defaultStripFlags) \(src.join("fake-bin").str) -o \(dst.join("fake-bin").str)\n"))
             }
         }
     }
@@ -470,7 +495,7 @@ fileprivate struct PBXCpTests {
                 #expect(result.success == true)
                 #expect(result.output == (
                     "copying \(fwkName)/...\n" +
-                    "echo -S -no_atom_info \(fwk.join("fwk").str) -o \(dst.join(fwkName).join("fwk").str)\n"                ))
+                    "echo \(defaultStripFlags) \(fwk.join("fwk").str) -o \(dst.join(fwkName).join("fwk").str)\n"                ))
             }
 
             // Test stripping a standalone binary.
@@ -485,7 +510,7 @@ fileprivate struct PBXCpTests {
                 #expect(result.success == true)
                 #expect(result.output == (
                     "copying and stripping \(binaryName)...\n" +
-                    "echo -S -no_atom_info \(bin.str) -o \(dst.join(binaryName).str)\n" +
+                    "echo \(defaultStripFlags) \(bin.str) -o \(dst.join(binaryName).str)\n" +
                     " 12 bytes\n"
                 ))
             }
