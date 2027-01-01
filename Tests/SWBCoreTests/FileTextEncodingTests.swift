@@ -26,8 +26,8 @@ import SWBTestSupport
         #expect(FileTextEncoding("utf8") != FileTextEncoding.utf8)
     }
 
-    @Test(.requireHostOS(.macOS)) // requires CoreFoundation which is macOS-only
-    func encoding() throws {
+    @Test
+    func encoding() {
         #expect(FileTextEncoding.utf8.stringEncoding == String.Encoding.utf8)
         #expect(FileTextEncoding.utf16.stringEncoding == String.Encoding.utf16)
         #expect(FileTextEncoding.utf16be.stringEncoding == String.Encoding.utf16BigEndian)
@@ -35,6 +35,7 @@ import SWBTestSupport
         #expect(FileTextEncoding.utf32.stringEncoding == String.Encoding.utf32)
         #expect(FileTextEncoding.utf32be.stringEncoding == String.Encoding.utf32BigEndian)
         #expect(FileTextEncoding.utf32le.stringEncoding == String.Encoding.utf32LittleEndian)
+        #expect(FileTextEncoding("UTF-16").stringEncoding == String.Encoding.utf16)
         #expect(FileTextEncoding("utf-64").stringEncoding == nil)
     }
 

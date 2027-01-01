@@ -55,6 +55,18 @@ public extension FileTextEncoding {
         if cfencoding != kCFStringEncodingInvalidId {
             return String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(cfencoding))
         }
+        #else
+        // swift-corelibs-foundation supports these Unicode encodings without Darwin's IANA conversion.
+        switch rawValue.lowercased() {
+        case "utf-8": return .utf8
+        case "utf-16": return .utf16
+        case "utf-16be": return .utf16BigEndian
+        case "utf-16le": return .utf16LittleEndian
+        case "utf-32": return .utf32
+        case "utf-32be": return .utf32BigEndian
+        case "utf-32le": return .utf32LittleEndian
+        default: break
+        }
         #endif
         return nil
     }
