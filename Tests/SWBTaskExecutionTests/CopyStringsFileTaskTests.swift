@@ -19,6 +19,26 @@ import SWBTaskExecution
 
 import SWBCore
 
+@Test(.requireHostOS(.macOS, .linux))
+fileprivate func copyStringsDefaultOutputEncoding() async throws {
+    let action = CopyStringsFileTaskAction()
+    let task = Task(forTarget: nil, ruleInfo: [], commandLine: ["builtin-copyStrings", "--inputencoding", "utf-8", "--outdir", "/tmp/out", "--", "/tmp/input.strings"], workingDirectory: Path("/tmp"), outputs: [], action: action, execDescription: "Copy Localization Strings File")
+    let execution = MockExecutionDelegate()
+    let output = MockTaskOutputDelegate()
+    try execution.fs.createDirectory(Path("/tmp"))
+    try execution.fs.createDirectory(Path("/tmp/out"))
+    let input = "\"title\" = \"Café 世界\";\n"
+    try execution.fs.write(Path("/tmp/input.strings"), contents: ByteString(Data(input.utf8)))
+
+    let result = await action.performTaskAction(task, dynamicExecutionDelegate: MockDynamicTaskExecutionDelegate(), executionDelegate: execution, clientDelegate: MockTaskExecutionClientDelegate(), outputDelegate: output)
+
+    #expect(output.errors.isEmpty)
+    try #require(result == .succeeded)
+    let expected = try #require(input.data(using: .utf16))
+    let actual = try execution.fs.read(Path("/tmp/out/input.strings"))
+    #expect(actual == ByteString(expected))
+}
+
 @Suite(.requireHostOS(.macOS)) // many tests here crash or fail on Linux
 fileprivate struct CopyStringsFileTaskTests {
     static let bom_utf8 = [UInt8]([0xEF, 0xBB, 0xBF])
