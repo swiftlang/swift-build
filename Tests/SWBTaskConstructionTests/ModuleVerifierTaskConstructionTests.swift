@@ -1089,6 +1089,58 @@ extension ClangModuleVerifierTaskConstructionTestsProtocol {
         }
     }
 
+    func _productStructureSymlinks() async throws {
+        let targetName = "Orange"
+        let clangCompilerPath = try await self.clangCompilerPath
+        let testProject = TestProject(
+            "Project",
+            groupTree: TestGroup(
+                targetName,
+                children: [
+                    TestFile("Orange.h"),
+                ]),
+            targets: [
+                TestStandardTarget(
+                    targetName,
+                    type: .framework,
+                    buildConfigurations: [
+                        TestBuildConfiguration("Debug", buildSettings: [
+                            "DEFINES_MODULE": "YES",
+                            "ENABLE_MODULE_VERIFIER": "YES",
+                            "MODULE_VERIFIER_KIND": verifierKind,
+                            "GENERATE_INFOPLIST_FILE": "YES",
+                            "PRODUCT_NAME": "$(TARGET_NAME)",
+                            "CC": clangCompilerPath.str,
+                        ]),
+                    ],
+                    buildPhases: [
+                        TestHeadersBuildPhase([
+                            TestBuildFile("Orange.h", headerVisibility: .public),
+                        ]),
+                    ]),
+            ])
+        let tester = try await TaskConstructionTester(getCore(), testProject)
+        let SRCROOT = tester.workspace.projects[0].sourceRoot.str
+
+        // In an install build the verifier reads the framework through $(BUILT_PRODUCTS_DIR)/Orange.framework, a symlink to the product in $(TARGET_BUILD_DIR), and through the bundle's top level symlinks. Those must exist before the verifier lists the framework's headers.
+        await tester.checkBuild(BuildParameters(action: .install, configuration: "Debug"), runDestination: .macOS, targetName: targetName) { results in
+            results.checkNoDiagnostics()
+            results.checkTarget(targetName) { target in
+                for ruleName in Set([verifierInputRuleName, verifierRuleName]) {
+                    results.checkTasks(.matchTarget(target), .matchRuleType(ruleName)) { tasks in
+                        let tasks = Array(tasks)
+                        #expect(!tasks.isEmpty)
+                        for task in tasks {
+                            results.checkTaskFollows(task, .matchTarget(target), .matchRuleType("SymLink"), .matchRuleItem("\(SRCROOT)/build/Debug/\(targetName).framework"))
+                            results.checkTaskFollows(task, .matchTarget(target), .matchRuleType("SymLink"), .matchRuleItem("/tmp/Project.dst/Library/Frameworks/\(targetName).framework/Headers"))
+                            results.checkTaskFollows(task, .matchTarget(target), .matchRuleType("SymLink"), .matchRuleItem("/tmp/Project.dst/Library/Frameworks/\(targetName).framework/Versions/Current"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     func _modulesVerifierEagerCompilation() async throws {
         let clangCompilerPath = try await self.clangCompilerPath
         let testProject = TestProject(
@@ -1989,6 +2041,11 @@ fileprivate struct ClangModuleVerifierCommonTaskConstructionTests: ClangModuleVe
     }
 
     @Test(.requireSDKs(.macOS))
+    func productStructureSymlinks() async throws {
+        try await _productStructureSymlinks()
+    }
+
+    @Test(.requireSDKs(.macOS))
     func modulesVerifierEagerCompilation() async throws {
         try await _modulesVerifierEagerCompilation()
     }
@@ -2033,6 +2090,11 @@ fileprivate struct ClangModuleVerifierBuiltinTaskConstructionTests: ClangModuleV
     @Test(.requireSDKs(.macOS))
     func noHeaders() async throws {
         try await _noHeaders()
+    }
+
+    @Test(.requireSDKs(.macOS))
+    func productStructureSymlinks() async throws {
+        try await _productStructureSymlinks()
     }
 
     @Test(.requireSDKs(.macOS))
