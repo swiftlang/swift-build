@@ -36,19 +36,21 @@ public final class WindowsPlugin: Sendable {
 
     func cachedLatestVSInstallDirectory(fs: any FSProxy) async throws -> Path? {
        try await latestVsInstallationDirectory.value {
-            let installations = try await cachedVSInstallations()
-            .sorted(by: { $0.installationVersion > $1.installationVersion })
-            if let latest = installations.first {
-                let msvcDir = latest.installationPath.join("VC").join("Tools").join("MSVC")
-                if fs.exists(msvcDir) {
-                    let versions = try fs.listdir(msvcDir).map { try Version($0) }.sorted { $0 > $1 }
-                    if let latestVersion = versions.first {
-                        return msvcDir.join(latestVersion.description)
-                    }
-                }
-            }
-            return nil
+            try Self.latestMSVCToolsDirectory(installations: await cachedVSInstallations(), fs: fs)
         }
+    }
+
+    /// Returns the newest MSVC toolset directory of the newest installation which has one.
+    ///
+    /// Installations without MSVC are skipped, because other products based on the Visual Studio shell (such as SQL Server Management Studio) can have a higher version than the installation which provides the C++ tools.
+    @_spi(Testing) public static func latestMSVCToolsDirectory(installations: [VSInstallation], fs: any FSProxy) throws -> Path? {
+        for installation in installations.sorted(by: { $0.installationVersion > $1.installationVersion }) {
+            let msvcDir = installation.installationPath.join("VC").join("Tools").join("MSVC")
+            if fs.exists(msvcDir), let latestVersion = try fs.listdir(msvcDir).map({ try Version($0) }).max() {
+                return msvcDir.join(latestVersion.description)
+            }
+        }
+        return nil
     }
 }
 
