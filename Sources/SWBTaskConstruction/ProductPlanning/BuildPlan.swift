@@ -219,7 +219,7 @@ package final class BuildPlan: StaleFileRemovalContext {
         await TaskGroup.concurrentPerform(iterations: productPlanResultContexts.count, maximumParallelism: 10) { i in
             let productPlanResultContext = productPlanResultContexts[i]
             let plan = productPlanResultContext.productPlan
-            plan.taskProducerContext.outputsOfMainTaskProducers = productPlanResultContext.outputNodes
+            plan.taskProducerContext.outputsOfMainTaskProducers = productPlanResultContext.validOutputNodes
 
             plan.taskProducerContext.taskValidationContext = productPlanResultContext
             defer {
@@ -365,8 +365,15 @@ private final class ProductPlanResultContext: TaskValidationContext, CustomStrin
         }
     }()
 
-    fileprivate var outputNodes: [any PlannedNode] {
-        return allPlannedTasks.flatMap { $0.instance.outputs }
+    /// The outputs of the planned tasks that meet their validity criteria. Deferred task producers which add inputs on these outputs must not see the outputs of tasks that will be removed, since nothing would produce them.
+    fileprivate var validOutputNodes: [any PlannedNode] {
+        return allPlannedTasks.flatMap { taskRef -> [any PlannedNode] in
+            let task = taskRef.instance
+            if let criteria = task.validityCriteria, !criteria.isValid(task, self) {
+                return []
+            }
+            return task.outputs
+        }
     }
 
     init(for productPlan: ProductPlan) {

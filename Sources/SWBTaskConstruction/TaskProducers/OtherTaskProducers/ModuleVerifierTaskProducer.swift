@@ -460,8 +460,26 @@ final class ModuleVerifierTaskProducer: PhasedTaskProducer, TaskProducer {
         // Now we have the complete set of directory paths that can affect the module. Use it
         // to filter the module affecting files in the output context.
         var moduleAffectingFiles: [any PlannedNode] = []
-        for outputNode in context.outputsOfMainTaskProducers {
+        let outputNodes = context.outputsOfMainTaskProducers
+
+        // The verifier reads the headers and module maps through the product structure symlinks: $(BUILT_PRODUCTS_DIR)/$(WRAPPER_NAME), which points at the product in $(TARGET_BUILD_DIR) when they differ, and the bundle's top level and Versions/Current symlinks. If it runs before they exist, it can find no headers and report the public module map as a private one.
+        // Directories created by MkDir tasks are left out: the files in them are already inputs, and depending on a directory's timestamp would rerun the verifier whenever its contents change.
+        let createdDirectories = Set(outputNodes.compactMap { node -> Path? in
+            guard node is PlannedVirtualNode, node.name.hasPrefix("MkDir ") else { return nil }
+            return Path(String(node.name.dropFirst("MkDir ".count)))
+        })
+
+        for outputNode in outputNodes {
             let path = outputNode.path
+            guard !path.isEmpty else { continue }
+
+            if !createdDirectories.contains(path),
+               rootDirectories.contains(where: { $0.isAncestor(of: path) }),
+               fileTypesForDirectories.keys.contains(where: { path.isAncestorOrEqual(of: $0) }) {
+                moduleAffectingFiles.append(outputNode)
+                continue
+            }
+
             for (directory, fileTypes) in fileTypesForDirectories {
                 if directory.isAncestorOrEqual(of: path) {
                     if let fileType = context.lookupFileType(fileName: path.basename), fileType.conformsToAny(fileTypes) {
